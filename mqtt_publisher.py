@@ -73,7 +73,11 @@ class HelixMQTTPublisher:
     def connect_mqtt(self) -> bool:
         """Connect to MQTT broker."""
         try:
-            self.mqtt_client = mqtt.Client(client_id=f"{self.device_name}_publisher")
+            # Use CallbackAPIVersion.VERSION2 for paho-mqtt 2.0+
+            self.mqtt_client = mqtt.Client(
+                callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
+                client_id=f"{self.device_name}_publisher"
+            )
             
             if self.mqtt_username:
                 self.mqtt_client.username_pw_set(self.mqtt_username, self.mqtt_password)
@@ -96,16 +100,16 @@ class HelixMQTTPublisher:
             logger.error(f"MQTT connection failed: {e}")
             return False
 
-    def _on_connect(self, client, userdata, flags, rc):
-        if rc == 0:
+    def _on_connect(self, client, userdata, flags, reason_code, properties):
+        if reason_code == 0:
             logger.info("Connected to MQTT broker")
             # Publish online status
             client.publish(f"{self.device_name}/availability", "online", retain=True)
         else:
-            logger.error(f"MQTT connection failed with code: {rc}")
+            logger.error(f"MQTT connection failed with code: {reason_code}")
 
-    def _on_disconnect(self, client, userdata, rc):
-        logger.warning(f"Disconnected from MQTT broker: {rc}")
+    def _on_disconnect(self, client, userdata, disconnect_flags, reason_code, properties):
+        logger.warning(f"Disconnected from MQTT broker: {reason_code}")
 
     def send_discovery(self, stats: ModemStats):
         """Send Home Assistant MQTT autodiscovery messages."""
