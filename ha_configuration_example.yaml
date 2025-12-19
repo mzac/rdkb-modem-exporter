@@ -1,0 +1,104 @@
+# Home Assistant Configuration - Command Line Sensors
+# 
+# Alternative to MQTT: Use command_line sensors to call the scraper directly.
+# Copy helix_scraper.py to /config/scripts/ and add this to configuration.yaml
+#
+# Note: MQTT approach is recommended for better performance and autodiscovery.
+
+command_line:
+  # Main sensor that fetches all data
+  - sensor:
+      name: Helix Modem Stats
+      unique_id: helix_modem_stats
+      command: "python3 /config/scripts/helix_scraper.py --password YOUR_PASSWORD --format ha"
+      scan_interval: 300
+      value_template: "{{ value_json.helix_modem_internet_status }}"
+      json_attributes:
+        - helix_modem_uptime
+        - helix_modem_wan_ip
+        - helix_ds_snr_min
+        - helix_ds_snr_max
+        - helix_ds_snr_avg
+        - helix_ds_power_min
+        - helix_ds_power_max
+        - helix_us_power_min
+        - helix_us_power_max
+        - helix_us_power_avg
+        - helix_total_uncorrectable_codewords
+        - helix_total_correctable_codewords
+
+# Template sensors to extract individual values
+template:
+  - sensor:
+      - name: "Helix Modem Uptime"
+        unique_id: helix_modem_uptime
+        state: "{{ state_attr('sensor.helix_modem_stats', 'helix_modem_uptime') }}"
+        icon: mdi:clock-outline
+
+      - name: "Helix Modem WAN IP"
+        unique_id: helix_modem_wan_ip
+        state: "{{ state_attr('sensor.helix_modem_stats', 'helix_modem_wan_ip') }}"
+        icon: mdi:ip-network
+
+      - name: "Helix DS SNR Min"
+        unique_id: helix_ds_snr_min
+        state: "{{ state_attr('sensor.helix_modem_stats', 'helix_ds_snr_min') }}"
+        unit_of_measurement: "dB"
+        device_class: signal_strength
+        state_class: measurement
+
+      - name: "Helix DS SNR Max"
+        unique_id: helix_ds_snr_max
+        state: "{{ state_attr('sensor.helix_modem_stats', 'helix_ds_snr_max') }}"
+        unit_of_measurement: "dB"
+        device_class: signal_strength
+        state_class: measurement
+
+      - name: "Helix DS SNR Avg"
+        unique_id: helix_ds_snr_avg
+        state: "{{ state_attr('sensor.helix_modem_stats', 'helix_ds_snr_avg') }}"
+        unit_of_measurement: "dB"
+        device_class: signal_strength
+        state_class: measurement
+
+      - name: "Helix DS Power Min"
+        unique_id: helix_ds_power_min
+        state: "{{ state_attr('sensor.helix_modem_stats', 'helix_ds_power_min') }}"
+        unit_of_measurement: "dBmV"
+        state_class: measurement
+
+      - name: "Helix DS Power Max"
+        unique_id: helix_ds_power_max
+        state: "{{ state_attr('sensor.helix_modem_stats', 'helix_ds_power_max') }}"
+        unit_of_measurement: "dBmV"
+        state_class: measurement
+
+      - name: "Helix US Power Min"
+        unique_id: helix_us_power_min
+        state: "{{ state_attr('sensor.helix_modem_stats', 'helix_us_power_min') }}"
+        unit_of_measurement: "dBmV"
+        state_class: measurement
+
+      - name: "Helix US Power Max"
+        unique_id: helix_us_power_max
+        state: "{{ state_attr('sensor.helix_modem_stats', 'helix_us_power_max') }}"
+        unit_of_measurement: "dBmV"
+        state_class: measurement
+
+      - name: "Helix US Power Avg"
+        unique_id: helix_us_power_avg
+        state: "{{ state_attr('sensor.helix_modem_stats', 'helix_us_power_avg') }}"
+        unit_of_measurement: "dBmV"
+        state_class: measurement
+
+      - name: "Helix Uncorrectable Codewords"
+        unique_id: helix_uncorrectable_codewords
+        state: "{{ state_attr('sensor.helix_modem_stats', 'helix_total_uncorrectable_codewords') }}"
+        icon: mdi:alert-circle
+        state_class: total_increasing
+
+      - name: "Helix Correctable Codewords"
+        unique_id: helix_correctable_codewords
+        state: "{{ state_attr('sensor.helix_modem_stats', 'helix_total_correctable_codewords') }}"
+        icon: mdi:check-circle
+        state_class: total_increasing
