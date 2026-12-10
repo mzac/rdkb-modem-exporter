@@ -194,8 +194,11 @@ WEB_PASSWORD_FILE=/run/secrets/web_password     # or WEB_PASSWORD=...
 ```
 
 * HTTP **Basic** auth on the UI and `/api/*`; your browser shows its own login prompt. The password
-  is compared in constant time, failed attempts from one address are slowed down (up to 3 s each),
-  and it is never logged or shown (the config in `/api/v1/status` only says `web_auth: true`).
+  is compared in constant time and never logged or shown (the config in `/api/v1/status` only says
+  `web_auth: true`). The first 5 wrong attempts from an address are slowed down (up to 3 s each); the
+  next ones get `429 Too Many Requests` with `Retry-After` at once, even with the right password,
+  until 60 s after the last failure. IPv6 clients count by their /64, and at most 16 requests sleep
+  at any moment, so a parallel guesser cannot tie up the server.
 * `/healthz` and `/readyz` stay open so Docker and Kubernetes probes keep working.
 * `/metrics` stays open by default so existing scrapers keep working. `WEB_AUTH_METRICS=true`
   protects it too; give Prometheus the same credentials:
@@ -213,7 +216,11 @@ WEB_PASSWORD_FILE=/run/secrets/web_password     # or WEB_PASSWORD=...
 * **Basic auth over plain HTTP is only obfuscation**: anyone on the path can read the password.
   Put the exporter behind a reverse proxy or ingress that terminates TLS (Caddy, nginx, Traefik) for
   anything beyond a trusted LAN; the proxy can also do the login itself instead of these variables.
-  Behind a proxy all clients share the proxy's address, so the failed-login slow-down applies to them together.
+  Behind a proxy all clients share the proxy's address, so the failed-login lock applies to them together
+  (`X-Forwarded-For` is deliberately not trusted).
+* Basic auth has **no logout**: close the browser (or the tab's credentials) to sign out. The password
+  travels with every request, readable on the wire without TLS. `/metrics` carries no WAN address, but
+  is open unless `WEB_AUTH_METRICS=true`.
 
 ## Prometheus and Grafana
 

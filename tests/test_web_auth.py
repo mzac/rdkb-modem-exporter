@@ -155,11 +155,61 @@ def test_delay_grows_and_resets():
     assert a.failure_delay("1.2.3.4") == seq[0]
 
 
-def test_tracking_is_bounded():
-    a = Authenticator("u", "p")
+def test_tracking_is_bounded_and_evicts_the_oldest():
+    now = [0.0]
+    a = Authenticator("u", "p", clock=lambda: now[0])
+    a.failure_delay("10.9.9.9")  # the oldest entry
     for i in range(5000):
+        now[0] += 0.01
         a.failure_delay(f"10.0.{i // 250}.{i % 250}")
-    assert len(a._fails) <= 1024
+    assert len(a._fails) <= 1024 and "10.9.9.9" not in a._fails
+    assert "10.0.19.249" in a._fails  # the newest are kept, nothing was cleared wholesale
+
+
+def test_ipv6_clients_are_tracked_by_their_64():
+    a = Authenticator("u", "p")
+    for i in range(3):
+        a.failure_delay(f"2001:db8:1:2::{i + 1}")
+    a.failure_delay("2001:db8:1:3::1")
+    assert len(a._fails) == 2 and a._fails["2001:db8:1:2::/64"][0] == 3
+
+
+def test_lock_after_five_failures_and_it_ends_after_60_s():
+    now = [1000.0]
+    a = Authenticator("u", "p", clock=lambda: now[0])
+    for _ in range(5):
+        assert a.locked_for("1.2.3.4") == 0
+        a.failure_delay("1.2.3.4")
+    assert a.locked_for("1.2.3.4") == 60
+    now[0] += 59
+    assert 0 < a.locked_for("1.2.3.4") <= 1
+    now[0] += 2
+    assert a.locked_for("1.2.3.4") == 0
+    assert a.failure_delay("1.2.3.4") == 0.5  # starts over
+
+
+def test_sleeper_cap():
+    a = Authenticator("u", "p")
+    assert all(a.begin_sleep() for _ in range(16))
+    assert not a.begin_sleep()
+    a.end_sleep()
+    assert a.begin_sleep()
+
+
+def test_sixth_wrong_attempt_is_429_without_sleep_and_a_correct_one_stays_locked(locked):
+    srv, delays = locked
+    for _ in range(5):
+        assert req(srv, "/api/v1/current", basic("viewer", "wrong"))[0].status == 401
+    assert len(delays) == 5
+    r, _ = req(srv, "/api/v1/current", basic("viewer", "wrong"))
+    assert r.status == 429 and 1 <= int(r.getheader("Retry-After")) <= 60
+    assert len(delays) == 5  # no sleep for the 429
+    r, _ = req(srv, "/api/v1/current", basic("viewer", WEB_PW))  # right password, still locked
+    assert r.status == 429
+    r, _ = req(srv, "/healthz")  # probes are never locked
+    assert r.status != 429
+    r, _ = req(srv, "/")
+    assert r.status == 429
 
 
 def test_check_is_exact():

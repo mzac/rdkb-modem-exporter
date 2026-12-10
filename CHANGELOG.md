@@ -14,6 +14,9 @@ All notable changes. Versions follow [Semantic Versioning](https://semver.org/).
   contacted), and `scripts/screenshots.py` to regenerate the README screenshots.
 
 ### Changed
+* Web login hardening: after 5 wrong attempts an address is answered `429` + `Retry-After` at once
+  (also for the right password) until 60 s after its last failure; at most 16 requests sleep at once;
+  IPv6 clients are tracked by /64; the tracking table evicts the oldest entry instead of forgetting all.
 * **The uncorrectable-codeword ratio has a floor: it is `good` below 1e-6** (marginal from 1e-6, bad
   from 1e-4). Before, a single uncorrectable codeword made the band `marginal`, so a healthy modem
   showed a permanent yellow status. This changes what the Home Assistant "Signal Quality" sensor and

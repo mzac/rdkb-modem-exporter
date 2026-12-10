@@ -187,8 +187,12 @@ class Handler(BaseHTTPRequestHandler):
         parts = urlsplit(self.path)
         path, query = parts.path, parse_qs(parts.query)
         now = ctx.clock()
-        if ctx.auth is not None and ctx.auth.required(path) and not self._authorized():
-            return self._unauthorized(path, head)
+        if ctx.auth is not None and ctx.auth.required(path):
+            denied = self._authorized()
+            if denied is not None:
+                if denied > 0:
+                    return self._too_many(path, denied, head)
+                return self._unauthorized(path, head)
         if path in ctx.static:
             data, ctype, age = ctx.static[path]
             return self._send(200, data, ctype, age, head)
@@ -210,16 +214,37 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, b"not found\n", "text/plain", head=head)
         self._send(404, b"not found\n", "text/plain", head=head)
 
-    def _authorized(self) -> bool:
+    def _authorized(self) -> int | None:
+        """None = allowed; 0 = answer 401; N > 0 = answer 429 with Retry-After N."""
         auth = self.ctx.auth
         client = self.client_address[0]
+        left = auth.locked_for(client)
+        if left:
+            return left  # locked: the credentials are not even looked at
         creds = auth.parse(self.headers.get("Authorization"))
         if creds is not None and auth.check(*creds):
             auth.success(client)
-            return True
+            return None
         if creds is not None:  # a wrong attempt, not the browser's first credential-less request
-            self.ctx.sleep(auth.failure_delay(client))
-        return False
+            delay = auth.failure_delay(client)
+            if not auth.begin_sleep():
+                return 1  # too many requests sleeping: shed this one at once
+            try:
+                self.ctx.sleep(delay)
+            finally:
+                auth.end_sleep()
+        return 0
+
+    def _too_many(self, path: str, retry: int, head: bool):
+        extra = {"Retry-After": str(retry)}
+        if path.startswith("/api/"):
+            body, ctype = (
+                json.dumps({"error": "too many failed logins"}).encode(),
+                "application/json",
+            )
+        else:
+            body, ctype = b"too many failed logins\n", "text/plain; charset=utf-8"
+        self._send(429, body, ctype, head=head, extra=extra)
 
     def _unauthorized(self, path: str, head: bool):
         challenge = {"WWW-Authenticate": f'Basic realm="{REALM}", charset="UTF-8"'}
