@@ -1,4 +1,18 @@
 __pycache__/
-   *.pyc
-   .env
-   venv/
+*.pyc
+.env
+.env.*
+!.env.example
+venv/
+.venv/
+*.db
+*.db-wal
+*.db-shm
+data/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+IMPLEMENTATION_NOTES.md.bak
