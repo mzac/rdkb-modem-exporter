@@ -77,7 +77,7 @@ All settings are environment variables. Only `MODEM_PASSWORD` (or `MODEM_PASSWOR
 | `MODEM_BREAKER_THRESHOLD` | `3` | Consecutive failures before polling slows to the cap |
 | `POLL_INTERVAL` | `120` | Seconds between polls (minimum 60) |
 | `POLL_JITTER` | `10` | Random +/- percent on each delay |
-| `STALE_AFTER` | `1800` | Seconds before the last snapshot stops being exported |
+| `STALE_AFTER` | max(3 x `POLL_INTERVAL`, 600) | Seconds after which the last snapshot is no longer exported |
 | `LISTEN_ADDR` | `0.0.0.0` | HTTP bind address |
 | `LISTEN_PORT` | `8080` | HTTP port |
 | `EXPOSE_WAN_IP` | `true` | Include the WAN IP in the API and MQTT (never in metrics) |

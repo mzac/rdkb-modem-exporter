@@ -38,7 +38,7 @@ class Config:
     config_warnings: tuple[str, ...] = ()
     session_mode: str = "reuse"
     poll_interval: int = 120
-    stale_after: int = 1800
+    stale_after: int = 600
     listen_addr: str = "0.0.0.0"  # noqa: S104 - container default, the chart/compose decide exposure
     listen_port: int = 8080
     data_dir: str = "/data"
@@ -195,7 +195,8 @@ class Config:
             )
             poll = MIN_POLL_INTERVAL
         backoff_max = get_int("MODEM_BACKOFF_MAX", 900, 60, 3600)
-        stale = get_int("STALE_AFTER", max(3 * poll, 2 * backoff_max), 1, 86400 * 7)
+        # gaps in Grafana during an outage are the truth: stop exporting the last snapshot soon
+        stale = get_int("STALE_AFTER", max(3 * poll, 600), 1, 86400 * 7)
 
         device = get("DEVICE_NAME", "helix_modem")
         if not re.fullmatch(r"[A-Za-z0-9_-]+", device):

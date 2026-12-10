@@ -19,7 +19,7 @@ def test_defaults():
     assert c.modem_tls_verify is False
     assert c.modem_timeout == 30 and c.connect_timeout == 5
     assert c.session_mode == "reuse"
-    assert c.poll_interval == 120 and c.stale_after == 1800
+    assert c.poll_interval == 120 and c.stale_after == 600
     assert c.poll_jitter_pct == 10 and c.request_gap == 1.0
     assert (c.listen_addr, c.listen_port, c.data_dir) == ("0.0.0.0", 8080, "/data")
     assert c.history_enabled and c.retention_days == 30 and c.db_max_mb == 256
@@ -83,8 +83,10 @@ def test_poll_interval_clamped_with_warning():
     assert Config.from_env(env(POLL_INTERVAL=60)).config_warnings == ()
 
 
-def test_stale_after_default_follows_poll_and_backoff():
+def test_stale_after_default_is_three_polls_or_ten_minutes():
     assert Config.from_env(env(POLL_INTERVAL=1000)).stale_after == 3000
+    assert Config.from_env(env(POLL_INTERVAL=120)).stale_after == 600
+    assert Config.from_env(env(POLL_INTERVAL=300, MODEM_BACKOFF_MAX=3600)).stale_after == 900
     assert Config.from_env(env(STALE_AFTER=77)).stale_after == 77
 
 
