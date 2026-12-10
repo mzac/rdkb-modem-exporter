@@ -299,29 +299,6 @@ def test_login_wait_rate_limit(tmp_path):
     assert c.login_wait() == 0
 
 
-def test_keepalive_get_and_expiry(tmp_path, login_html):
-    now = [1000.0]
-    cfg = make_cfg(tmp_path)
-    seen = []
-    s = FakeSession(
-        {
-            ("POST", "/check.jst"): [OK_LOGIN],
-            ("GET", "/network_setup.jst"): [STATS],
-            ("GET", "/at_a_glance.jst"): [Resp(200, "<html>ok</html>"), Resp(200, login_html)],
-        }
-    )
-    c = ModemClient(
-        cfg, s, sleep=lambda x: None, clock=lambda: now[0], observer=lambda p, d, t: seen.append(p)
-    )
-    c.fetch_stats_html()
-    now[0] += 400
-    assert c.idle_for() == 400
-    c.keepalive()
-    assert c.has_session() and "keepalive" in seen
-    c.keepalive()  # the modem now answers with the login page: session dropped, login allowed at once
-    assert not c.has_session() and c.login_wait() == 0
-
-
 def test_expired_session_within_login_interval_waits(tmp_path, login_html):
     now = [1000.0]
     cfg = make_cfg(tmp_path, MODEM_LOGIN_MIN_INTERVAL="300")

@@ -76,7 +76,6 @@ class Context:
     storage: object | None = None
     clock: object = time.time
     static: dict = field(default_factory=load_static)
-    db_ok: bool = True
 
 
 class Handler(BaseHTTPRequestHandler):

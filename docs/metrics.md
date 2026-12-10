@@ -21,4 +21,4 @@ Reasons for failed polls: unreachable, timeout, http_error, login_rejected, sess
 
 Login about 1.3 s, status page about 4.6 s (4.4-5.4 s), first poll about 7 s. A session
 stayed valid after 605 s idle (no expiry seen up to that point), so the default 120 s poll
-never needs a keep-alive: `MODEM_KEEPALIVE` is off by default.
+keeps one session for days.

@@ -7,10 +7,6 @@ from rdkb_modem_exporter import thresholds as th
 from rdkb_modem_exporter.models import Snapshot, summarize
 
 
-def _int_or_none(v):
-    return v if isinstance(v, int) else None
-
-
 def error_window(corrected, uncorrectable, unerrored) -> dict:
     total = None
     if None not in (corrected, uncorrectable, unerrored):
@@ -122,13 +118,6 @@ def build_current(
         "upstream": us,
         "warnings": list(snap.warnings),
     }
-
-
-def version_info() -> str:
-    return __version__
-
-
-HISTORY_RANGES_MAX = 3650 * 86400
 
 
 class ApiError(Exception):

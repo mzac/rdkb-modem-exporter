@@ -58,8 +58,6 @@ spec:
             - {name: MODEM_LOGIN_MIN_INTERVAL, value: {{ .Values.modem.loginMinInterval | quote }}}
             - {name: MODEM_BACKOFF_MAX, value: {{ .Values.modem.backoffMax | quote }}}
             - {name: MODEM_BREAKER_THRESHOLD, value: {{ .Values.modem.breakerThreshold | quote }}}
-            - {name: MODEM_KEEPALIVE, value: {{ .Values.modem.keepalive | quote }}}
-            - {name: MODEM_KEEPALIVE_INTERVAL, value: {{ .Values.modem.keepaliveInterval | quote }}}
             - {name: POLL_INTERVAL, value: {{ .Values.pollInterval | quote }}}
             - {name: POLL_JITTER, value: {{ .Values.pollJitter | quote }}}
             {{- if .Values.staleAfter }}

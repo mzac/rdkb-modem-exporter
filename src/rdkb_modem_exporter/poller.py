@@ -53,7 +53,6 @@ class Poller:
         self.backoff_until: float | None = None
         self.next_poll: float = 0.0
         self._last_warnings: tuple[str, ...] | None = None
-        self._failed_polls = 0
         self.rng = rng or random.Random()  # noqa: S311 - schedule jitter, not security
         self._poll_lock = threading.Lock()
         self.unhealthy = 0  # consecutive polls where the modem itself failed
@@ -88,7 +87,6 @@ class Poller:
                 self.next_poll, None, self.delay if self.unhealthy else 0.0, self.circuit_open
             )
         if now < self.next_poll:
-            self._maybe_keepalive(now)
             self._wait(min(SLICE, self.next_poll - now))
             return
         if self.cfg.session_mode == "reuse" and not self.client.has_session():
@@ -98,18 +96,6 @@ class Poller:
                 self._wait(min(SLICE, wait))
                 return
         self.poll_once()
-
-    def _maybe_keepalive(self, now: float) -> None:
-        """Opt-in: one light GET between polls when the session has been idle for a while."""
-        cfg = self.cfg
-        if not cfg.keepalive or not self.client.has_session():
-            return
-        if self.next_poll - now < 30 or self.client.idle_for() < cfg.keepalive_interval:
-            return
-        try:
-            self.client.keepalive()
-        except ModemError as e:
-            log.debug("keep-alive failed: %s", e.reason)
 
     def next_delay(self, result: PollResult) -> float:
         """Seconds from the start of this poll to the next one (backoff + jitter)."""

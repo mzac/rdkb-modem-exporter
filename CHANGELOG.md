@@ -17,7 +17,7 @@ Complete rewrite. Renamed from `helix_modem_stats` to `rdkb-modem-exporter`.
 
 ### Added
 * Tolerant parser (row-based, malformed-HTML safe), model and firmware in `info`.
-* Session reuse, per-poll mode, optional keep-alive, request gap, jitter, exponential backoff,
+* Session reuse, per-poll mode, request gap, jitter, exponential backoff,
   circuit breaker, login rate limit, request-duration histogram.
 * SQLite history, web UI with uPlot charts, JSON API, `/healthz`, `/readyz`.
 * `once`, `capture` (sanitizing), `healthcheck` subcommands.

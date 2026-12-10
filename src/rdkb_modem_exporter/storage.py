@@ -417,11 +417,6 @@ class Storage:
                 out.setdefault(ch, {})[name] = {"corrected": c, "uncorrectable": x}
         return out
 
-    def failed_polls(self, now: float, secs: int = DAY) -> int:
-        return self._query("SELECT COUNT(*) FROM poll WHERE ok=0 AND ts >= ?", (int(now - secs),))[
-            0
-        ][0]
-
     def events(self, limit: int = 100) -> list[dict]:
         rows = self._query(
             "SELECT ts, kind, detail FROM event ORDER BY ts DESC, id DESC LIMIT ?", (limit,)

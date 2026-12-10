@@ -17,8 +17,6 @@
         "loginMinInterval": {"type": "integer", "minimum": 0, "maximum": 3600},
         "backoffMax": {"type": "integer", "minimum": 60, "maximum": 3600},
         "breakerThreshold": {"type": "integer", "minimum": 2, "maximum": 20},
-        "keepalive": {"type": "boolean"},
-        "keepaliveInterval": {"type": "integer", "minimum": 60, "maximum": 3600},
         "password": {"type": "string"}
       }
     },
