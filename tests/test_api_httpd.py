@@ -174,6 +174,14 @@ def test_static_files_and_headers(served):
     assert r.getheader("X-Content-Type-Options") == "nosniff"
     assert r.getheader("Referrer-Policy") == "no-referrer"
     assert r.getheader("Cache-Control") == "no-store"
+    csp = r.getheader("Content-Security-Policy")
+    assert all(d in csp for d in ("base-uri 'none'", "form-action 'none'", "object-src 'none'"))
+    from rdkb_modem_exporter import __version__
+
+    assert f'src="static/app.js?v={__version__}"'.encode() in body  # cache-busted assets
+    assert f'href="static/app.css?v={__version__}"'.encode() in body
+    r, _ = req(srv, "GET", f"/static/app.js?v={__version__}")
+    assert r.status == 200
     r, body = req(srv, "GET", "/static/vendor/uPlot.iife.min.js")
     assert r.status == 200 and "max-age=604800" in r.getheader("Cache-Control")
     r, _ = req(srv, "GET", "/static/app.js")

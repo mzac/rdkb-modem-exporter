@@ -37,6 +37,7 @@ td.bad { background: var(--bad-bg); } td.na { background: var(--na-bg); }
 .pill.bad { color: var(--bad); background: var(--bad-bg); }
 .pill.na { color: var(--na); background: var(--na-bg); }
 .scroll { overflow-x: auto; }
+.notes { margin: 6px 0; font-size: 12px; }
 table.data { border-collapse: collapse; width: 100%; }
 table.data th, table.data td { padding: 3px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
 table.data th { cursor: pointer; background: var(--card); position: sticky; top: 0; }

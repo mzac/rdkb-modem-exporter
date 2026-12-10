@@ -7,6 +7,7 @@ import gzip
 import json
 import logging
 import mimetypes
+import re
 import sqlite3
 import time
 from dataclasses import dataclass, field
@@ -14,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from urllib.parse import parse_qs, urlsplit
 
-from rdkb_modem_exporter import api, metrics
+from rdkb_modem_exporter import __version__, api, metrics
 from rdkb_modem_exporter import thresholds as th
 from rdkb_modem_exporter.config import Config
 from rdkb_modem_exporter.state import State
@@ -57,7 +58,14 @@ def load_static() -> dict[str, tuple[bytes, str, int]]:
                     604800,
                 )
     if "/static/index.html" in out:
-        out["/"] = (out["/static/index.html"][0], _ctype("index.html"), 0)
+        # ?v=<version> on every asset: a browser never runs a cached app.js against a newer API
+        page = re.sub(
+            rb'((?:href|src)="static/[^"?]+)"',
+            rb"\1?v=" + __version__.encode() + b'"',
+            out["/static/index.html"][0],
+        )
+        out["/static/index.html"] = (page, _ctype("index.html"), 0)
+        out["/"] = out["/static/index.html"]
     if "/static/favicon.svg" in out:
         out["/favicon.ico"] = out["/static/favicon.svg"]
     return out
@@ -107,7 +115,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", f"max-age={max_age}" if max_age else "no-store")
         if ctype.startswith("text/html"):
             self.send_header(
-                "Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'"
+                "Content-Security-Policy",
+                "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
+                "form-action 'none'; object-src 'none'",
             )
         self.end_headers()
         if not head:
