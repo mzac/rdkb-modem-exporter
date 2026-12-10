@@ -42,3 +42,11 @@ Since 2.1.0 it is **default-deny for every text node**, not only for form values
 
 Still **read the file before sharing**: a firmware can put a secret where nobody expected one.
 Add the file and a test in `tests/test_parser.py` that pins what the page should parse to.
+
+## Capturing every page (2.1)
+
+`rdkb-modem-exporter capture --all ./capture` logs in once, GETs the stats page and every page the
+exporter reads (`connection_status`, `hardware`, `lan`), runs each through the sanitizer and writes
+`./capture/*.html` plus `manifest.json` (what was kept, what the sanitizer refused). Files are
+owner-only. Read every file before attaching it to an issue; a page the sanitizer refuses is not
+written. New fixtures go under `tests/fixtures/real/<firmware>-<mode>/`.
