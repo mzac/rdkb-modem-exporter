@@ -1,0 +1,46 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install --require-hashes -r requirements.txt
+      - run: pip install -r requirements-dev.txt || pip install pytest pytest-cov ruff
+      - run: pip install --no-deps -e .
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: pytest -q
+      - run: scripts/check-sync.sh
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - run: |
+          for f in charts/rdkb-modem-exporter/ci/*.yaml; do
+            helm lint charts/rdkb-modem-exporter -f "$f"
+            helm template r charts/rdkb-modem-exporter -f "$f" > /dev/null
+          done
+      - run: kubectl kustomize deploy/kubernetes > /dev/null
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: rdkb-modem-exporter:ci
+      - run: docker run --rm rdkb-modem-exporter:ci version
