@@ -88,12 +88,17 @@ spec:
                   name: {{ include "rdkb.secretName" . }}
                   key: {{ .Values.secretKeys.modemPassword }}
             {{- if .Values.mqtt.enabled }}
+            {{- if .Values.mqtt.username }}
+            # a user name is not a secret: a plain value works with existingSecret too
+            - {name: MQTT_USERNAME, value: {{ .Values.mqtt.username | quote }}}
+            {{- else }}
             - name: MQTT_USERNAME
               valueFrom:
                 secretKeyRef:
                   name: {{ include "rdkb.secretName" . }}
                   key: {{ .Values.secretKeys.mqttUsername }}
                   optional: true
+            {{- end }}
             - name: MQTT_PASSWORD
               valueFrom:
                 secretKeyRef:

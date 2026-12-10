@@ -19,7 +19,7 @@ modem:
   backoffMax: 900         # cap in s of the exponential poll backoff after failures
   breakerThreshold: 3     # consecutive failures that pause polling (circuit breaker)
   password: ""            # ONLY for non-GitOps installs: the chart then creates a Secret from it. Prefer existingSecret
-pollInterval: 120         # seconds between polls, hard minimum 60 (clamped with a warning)
+pollInterval: 120         # seconds between polls, minimum 60
 pollJitter: 10            # +/- percent random jitter on every poll delay
 staleAfter: ""            # seconds after which the last snapshot is no longer exported; "" = default
 exposeWanIp: true
@@ -41,8 +41,8 @@ mqtt:
   deviceName: helix_modem   # topic/unique-id stem: keep the 1.x default so HA entities survive
   deviceLabel: ""           # HA device title; empty = vendor + model read from the modem
   perChannel: legacy
-  username: ""            # like modem.password: only for the chart-made Secret
-  password: ""
+  username: ""            # plain env value (not a secret); empty = key MQTT_USERNAME of the Secret
+  password: ""            # like modem.password: only for the chart-made Secret
 
 existingSecret: ""        # name of a Secret you created; wins over modem.password / mqtt.password
 secretKeys:
@@ -58,6 +58,7 @@ persistence:
   storageClass: ""        # "" = cluster default; "-" = storageClassName: ""
   accessModes: [ReadWriteOnce]
   size: 1Gi
+  keep: false             # true: `helm uninstall` leaves the PVC (history) in place
   annotations: {}
 
 service:
