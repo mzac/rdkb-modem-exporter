@@ -35,6 +35,8 @@ class Config:
     backoff_max: int = 900
     breaker_threshold: int = 3
     login_min_interval: int = 300
+    keepalive: bool = False
+    keepalive_interval: int = 300
     config_warnings: tuple[str, ...] = ()
     session_mode: str = "reuse"
     poll_interval: int = 120
@@ -210,6 +212,8 @@ class Config:
             backoff_max=backoff_max,
             breaker_threshold=get_int("MODEM_BREAKER_THRESHOLD", 3, 2, 20),
             login_min_interval=get_int("MODEM_LOGIN_MIN_INTERVAL", 300, 0, 3600),
+            keepalive=get_bool("MODEM_KEEPALIVE", False),
+            keepalive_interval=get_int("MODEM_KEEPALIVE_INTERVAL", 300, 60, 3600),
             config_warnings=tuple(warnings),
             session_mode=get_enum("MODEM_SESSION_MODE", "reuse", ("reuse", "per_poll")),
             poll_interval=poll,

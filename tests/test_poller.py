@@ -146,7 +146,6 @@ def test_rejected_login_backs_off_and_makes_no_requests(stats_html):
     p, client, state, clock, _ = make(stats_html, [LoginRejected("nope")])
     waits = []
     for n in range(1, 6):
-        t_before = clock.t
         client.calls = 0
         p.next_poll = clock.t  # due now
         p.step()
@@ -319,3 +318,30 @@ def test_run_exits_on_stop_and_marks_dead(stats_html):
     p.step = step
     p.run()
     assert not state.view().poller_alive and client.calls >= 1
+
+
+def test_keepalive_only_between_polls_when_idle(stats_html):
+    p, client, state, clock, _ = make(
+        stats_html, MODEM_KEEPALIVE="true", MODEM_KEEPALIVE_INTERVAL="300"
+    )
+    calls = []
+    client.idle_for = lambda: idle[0]
+    client.keepalive = lambda: calls.append(clock.t)
+    idle = [100.0]
+    p.next_poll = clock.t + 3000
+    p.step()
+    assert calls == []  # not idle long enough
+    idle[0] = 400.0
+    p.step()
+    assert len(calls) == 1
+    p.next_poll = clock.t + 10
+    p.step()
+    assert len(calls) == 1  # too close to the next poll
+
+
+def test_keepalive_off_by_default(stats_html):
+    p, client, state, clock, _ = make(stats_html)
+    client.idle_for = lambda: 10_000.0
+    client.keepalive = lambda: (_ for _ in ()).throw(AssertionError("must not run"))
+    p.next_poll = clock.t + 3000
+    p.step()

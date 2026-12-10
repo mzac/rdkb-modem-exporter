@@ -41,7 +41,7 @@ target-version = "py311"
 select = ["E", "F", "W", "I", "B", "UP", "S"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S105", "S106", "S108", "S311"]
+"tests/**" = ["S101", "S104", "S105", "S106", "S108", "S311", "E501"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

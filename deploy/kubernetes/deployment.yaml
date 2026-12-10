@@ -1,0 +1,85 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rdkb-modem-exporter
+  labels: &labels
+    app.kubernetes.io/name: rdkb-modem-exporter
+spec:
+  replicas: 1            # one poller only: two would double the load on the modem
+  strategy:
+    type: Recreate       # the old pod frees the modem session and the data volume first
+  selector:
+    matchLabels: *labels
+  template:
+    metadata:
+      labels: *labels
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: rdkb-modem-exporter
+          image: ghcr.io/mzac/rdkb-modem-exporter:2.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: MODEM_URL
+              value: http://10.0.0.1
+            - name: POLL_INTERVAL
+              value: "120"
+            - name: MODEM_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: rdkb-modem-exporter
+                  key: MODEM_PASSWORD
+            # Optional MQTT / Home Assistant: set MQTT_HOST (and the optional Secret keys) to turn it on.
+            # - name: MQTT_HOST
+            #   value: mqtt.example.net
+            # - name: MQTT_USERNAME
+            #   valueFrom: {secretKeyRef: {name: rdkb-modem-exporter, key: MQTT_USERNAME, optional: true}}
+            # - name: MQTT_PASSWORD
+            #   valueFrom: {secretKeyRef: {name: rdkb-modem-exporter, key: MQTT_PASSWORD, optional: true}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 96Mi
+            limits:
+              memory: 256Mi    # no CPU limit on purpose
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+            failureThreshold: 12
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: rdkb-modem-exporter
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
