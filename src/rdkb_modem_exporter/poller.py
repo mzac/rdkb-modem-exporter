@@ -11,7 +11,7 @@ from pathlib import Path
 from rdkb_modem_exporter.client import LoginRejected, ModemClient, ModemError
 from rdkb_modem_exporter.config import Config
 from rdkb_modem_exporter.models import ModemInfo, PollResult, Snapshot, summarize
-from rdkb_modem_exporter.parser import ParseError, parse_network_setup
+from rdkb_modem_exporter.parser import NoChannelTables, ParseError, parse_network_setup
 from rdkb_modem_exporter.sanitize import SanitizeAbort, sanitize_html
 from rdkb_modem_exporter.state import State
 
@@ -200,7 +200,7 @@ class Poller:
             # a slow modem (timeout / 5xx) still knows us: keep the session, never re-login
             return PollResult(t0, False, e.reason, e.detail, logged_in=e.logged_in)
         except ParseError as e:
-            reason = "unexpected_page" if "no channel tables" in str(e) else "parse_error"
+            reason = "unexpected_page" if isinstance(e, NoChannelTables) else "parse_error"
             log.warning("cannot parse the modem page: %s", e)
             self._debug_dump(html)
             return PollResult(t0, False, reason, str(e)[:200])
