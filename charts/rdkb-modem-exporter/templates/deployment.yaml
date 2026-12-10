@@ -78,6 +78,9 @@ spec:
             - {name: MQTT_DISCOVERY_PREFIX, value: {{ .Values.mqtt.discoveryPrefix | quote }}}
             - {name: DEVICE_NAME, value: {{ .Values.mqtt.deviceName | quote }}}
             - {name: MQTT_PER_CHANNEL, value: {{ .Values.mqtt.perChannel | quote }}}
+            {{- with .Values.mqtt.entities }}
+            - {name: MQTT_ENTITIES, value: {{ . | quote }}}
+            {{- end }}
             {{- with .Values.mqtt.deviceLabel }}
             - {name: MQTT_DEVICE_LABEL, value: {{ . | quote }}}
             {{- end }}

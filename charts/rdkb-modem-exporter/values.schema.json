@@ -181,6 +181,9 @@
           "type": "string",
           "maxLength": 100
         },
+        "entities": {
+          "type": "string"
+        },
         "perChannel": {
           "enum": [
             "legacy",

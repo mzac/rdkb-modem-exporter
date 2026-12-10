@@ -14,6 +14,11 @@ MIN_POLL_INTERVAL = 60
 _SECRET_FIELDS = ("modem_password", "mqtt_password", "web_password")
 
 
+ENTITY_GROUPS = (
+    "registration", "system", "lan", "wan", "wifi", "moca", "security", "events", "battery",
+)  # fmt: skip
+
+
 class ConfigError(Exception):
     """One or more invalid settings; ``errors`` has one line per problem."""
 
@@ -62,6 +67,7 @@ class Config:
     device_name: str = "helix_modem"
     mqtt_device_label: str = ""
     mqtt_per_channel: str = "legacy"
+    mqtt_entities: tuple = ()
 
     @property
     def web_auth_enabled(self) -> bool:
@@ -234,6 +240,14 @@ class Config:
             errors.append(f"DEVICE_NAME: {device!r} must match [A-Za-z0-9_-]+")
             device = "helix_modem"
 
+        entities = tuple(
+            dict.fromkeys(x.strip().lower() for x in get("MQTT_ENTITIES").split(",") if x.strip())
+        )
+        for g in entities:
+            if g not in ENTITY_GROUPS:
+                errors.append(
+                    f"MQTT_ENTITIES: unknown group {g!r} (use {', '.join(ENTITY_GROUPS)})"
+                )
         tls = get_bool("MQTT_TLS", False)
         tls_insecure = get_bool("MQTT_TLS_INSECURE", False)
         if tls_insecure and not tls:
@@ -278,6 +292,7 @@ class Config:
             device_name=device,
             mqtt_device_label=get("MQTT_DEVICE_LABEL").strip()[:100],
             mqtt_per_channel=get_enum("MQTT_PER_CHANNEL", "legacy", ("legacy", "all", "none")),
+            mqtt_entities=entities,
         )
         if errors:
             raise ConfigError(errors)

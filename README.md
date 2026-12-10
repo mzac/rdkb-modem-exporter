@@ -166,6 +166,7 @@ All settings are environment variables. Only `MODEM_PASSWORD` (or `MODEM_PASSWOR
 | `MQTT_DISCOVERY_PREFIX` | `homeassistant` | |
 | `DEVICE_NAME` | `helix_modem` | Only the MQTT topic prefix and unique-id stem (not a title); keep it so Home Assistant entities survive |
 | `MQTT_DEVICE_LABEL` | (from the modem) | Home Assistant device title; default = vendor + model read from the modem, e.g. `Technicolor CGM4331COM (XB7)` |
+| `MQTT_ENTITIES` | empty | extra Home Assistant entity groups, comma list of `registration`, `system`, `events` (also accepted: `lan`, `wan`, `wifi`, `moca`, `security`, `battery`; they need the extended pages and publish nothing yet). The four new default entities (Internet, Registered, Last Restart, Last Event) are always on |
 | `MQTT_PER_CHANNEL` | `legacy` | `legacy` (first 4 downstream + all upstream), `all`, `none` |
 
 ## Web UI and API

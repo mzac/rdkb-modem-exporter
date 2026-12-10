@@ -47,6 +47,7 @@ mqtt:
   deviceName: helix_modem   # topic/unique-id stem: keep the 1.x default so HA entities survive
   deviceLabel: ""           # HA device title; empty = vendor + model read from the modem
   perChannel: legacy
+  entities: ""              # extra Home Assistant entity groups, e.g. "registration,system,events"
   username: ""            # plain env value (not a secret); empty = key MQTT_USERNAME of the Secret
   password: ""            # like modem.password: only for the chart-made Secret
 
