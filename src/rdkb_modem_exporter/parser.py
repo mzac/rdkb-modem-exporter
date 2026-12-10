@@ -23,6 +23,7 @@ from rdkb_modem_exporter.models import (
 
 __all__ = [
     "ROW_ALIASES",
+    "NoChannelTables",
     "ParseError",
     "ParseResult",
     "is_login_page",
@@ -35,7 +36,11 @@ __all__ = [
 
 
 class ParseError(Exception):
-    """The page has no channel tables (or could not be parsed at all)."""
+    """The page could not be parsed at all."""
+
+
+class NoChannelTables(ParseError):
+    """The page has no channel tables: probably not the stats page (reason unexpected_page)."""
 
 
 # ONE table: label key (see ``_key``) -> field name. A new firmware/translation = one line.
@@ -156,14 +161,23 @@ def _soup(html: str) -> BeautifulSoup:
     return BeautifulSoup(html, "lxml")
 
 
+def _has_channel_table(soup) -> bool:
+    for table in soup.find_all("table"):
+        try:
+            if _classify(_read_table(table)) is not None:
+                return True
+        except Exception:  # noqa: BLE001, S112 - an unreadable table is not a channel table
+            continue
+    return False
+
+
 def is_login_page(html: str) -> bool:
     try:
         soup = _soup(html)
-        return bool(
-            soup.select_one('form[action$="check.jst"]')
-            or soup.select_one("#index_header")
-            or soup.select_one("input[type=password]")
-        )
+        if soup.select_one('form[action$="check.jst"]') or soup.select_one("#index_header"):
+            return True
+        # a password field alone is not enough: a router-mode stats page can carry one
+        return bool(soup.select_one("input[type=password]")) and not _has_channel_table(soup)
     except Exception:  # noqa: BLE001 - a page we cannot read is not "the login page"
         return False
 
@@ -199,6 +213,16 @@ def _lookup(rows: dict[str, str], name: str) -> str | None:
     return None
 
 
+def _firmware(text: str | None) -> str | None:
+    """Some firmware prints "Prod_24.2_PD & Prod_24.2_PD" (two banks): collapse equal halves."""
+    if not text:
+        return text
+    parts = [p.strip() for p in text.split("&")]
+    if len(parts) > 1 and all(p == parts[0] for p in parts) and parts[0]:
+        return parts[0]
+    return text
+
+
 def _parse_info(soup, expose_wan_ip: bool) -> ModemInfo:
     rows = _form_rows(soup)
     internet = _lookup(rows, "internet")
@@ -210,7 +234,7 @@ def _parse_info(soup, expose_wan_ip: bool) -> ModemInfo:
         uptime_seconds=uptime_to_seconds(uptime),
         wan_ipv4=_lookup(rows, "wan") if expose_wan_ip else None,
         model=_lookup(rows, "model"),
-        firmware=_lookup(rows, "firmware"),
+        firmware=_firmware(_lookup(rows, "firmware")),
         hardware_version=_lookup(rows, "hardware"),
     )
 
@@ -322,7 +346,8 @@ def _parse_downstream(t: _Table, w: _Warnings):
         snr = to_float(_cell(t, "snr", i))
         power = to_float(_cell(t, "power", i))
         locked = _parse_lock(lock_txt, w, f"downstream channel {cid}")
-        if locked is not True and snr is None and power is None and freq is None:
+        if locked is not True and freq is None and not snr and not power:
+            # empty bonding slot: no frequency and SNR/power missing or a placeholder 0
             dropped.add(cid)
             continue
         mod = _norm_mod(_cell(t, "modulation", i))
@@ -354,8 +379,8 @@ def _parse_upstream(t: _Table, w: _Warnings):
         sym = to_int(_cell(t, "symbol_rate", i))
         power = to_float(_cell(t, "power", i))
         locked = _parse_lock(lock_txt, w, f"upstream channel {cid}")
-        if locked is not True and power is None and freq is None and sym is None:
-            continue
+        if locked is not True and freq is None and not power and not sym:
+            continue  # empty slot (values missing or a placeholder 0)
         mod = _norm_mod(_cell(t, "modulation", i))
         ctype = _cell(t, "channel_type", i)
         both = f"{mod} {ctype.upper()}"
@@ -382,6 +407,34 @@ def _parse_upstream(t: _Table, w: _Warnings):
     return chans
 
 
+_DUP_MIN = 1_000_000  # small counters (0, 2, 18 ...) can be equal by chance
+
+Counters = tuple[int | None, int | None, int | None]
+
+
+def _drop_duplicate_counters(by_id: dict[int, Counters], kinds: dict[int, str], w) -> None:
+    """Firmware bug (seen on CGM4331COM Prod_24.2_PD): the primary channel's column repeats
+    another channel's counters. Two channels cannot have three identical large counters, so a
+    duplicated triple is kept only for its one OFDM channel; the others get no counters."""
+    groups: dict[Counters, list[int]] = {}
+    for cid, e in by_id.items():
+        if None in e or e[0] < _DUP_MIN:
+            continue
+        groups.setdefault(e, []).append(cid)
+    for cids in groups.values():
+        if len(cids) < 2:
+            continue
+        ofdm = [c for c in cids if kinds.get(c) == "ofdm"]
+        keep = ofdm[0] if len(ofdm) == 1 else None
+        dropped = sorted(c for c in cids if c != keep)
+        for c in dropped:
+            by_id[c] = (None, None, None)
+        w.add(
+            f"error codewords: channels {sorted(cids)} report identical counters "
+            f"(firmware bug); no counters for {dropped}"
+        )
+
+
 def _join_errors(
     ds: list[DownstreamChannel],
     ds_ncols: int,
@@ -389,7 +442,7 @@ def _join_errors(
     errs: _Table,
     w: _Warnings,
 ) -> list[DownstreamChannel]:
-    by_id: dict[int, tuple[int | None, int | None, int | None]] = {}
+    by_id: dict[int, Counters] = {}
     if "id" in errs.rows:
         for i, cid in _columns(errs, w, "error codewords"):
             by_id[cid] = (
@@ -412,6 +465,7 @@ def _join_errors(
                 to_int(_cell(errs, "corrected", c.index)),
                 to_int(_cell(errs, "uncorrectable", c.index)),
             )
+    _drop_duplicate_counters(by_id, {c.channel_id: c.kind for c in ds}, w)
     out = []
     for c in ds:
         e = by_id.get(c.channel_id)
@@ -458,7 +512,7 @@ def _parse(html: str, expose_wan_ip: bool) -> ParseResult:
         found[kind] = t
 
     if "downstream" not in found and "upstream" not in found:
-        raise ParseError("no channel tables")
+        raise NoChannelTables("no channel tables")
 
     ds: list[DownstreamChannel] = []
     us: list[UpstreamChannel] = []

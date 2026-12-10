@@ -49,10 +49,6 @@ class LoginRejected(ModemError):
     reason = "login_rejected"
 
 
-class UnexpectedPage(ModemError):
-    reason = "unexpected_page"
-
-
 def _safe_exc(e: Exception, url: str) -> str:
     """Exception text we may log: type + URL path only (never a body, header or cookie)."""
     return f"{type(e).__name__} {urlsplit(url).path}"

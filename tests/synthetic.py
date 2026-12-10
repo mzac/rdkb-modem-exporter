@@ -112,9 +112,12 @@ def render_page(
     model_rows: bool = False,
     drop_slot: bool = False,
     uptime: str = "12 days 3h: 4m: 5s",
+    ds_cols: list | None = None,
+    us_cols: list | None = None,
+    extra_html: str = "",
 ) -> str:
-    ds = [] if empty_tables else ds_columns()
-    us = [] if empty_tables else us_columns()
+    ds = [] if empty_tables else (ds_cols if ds_cols is not None else ds_columns())
+    us = [] if empty_tables else (us_cols if us_cols is not None else us_columns())
     if drop_slot:
         ds = [c for c in ds if c["id"] != SLOT_ID]
     if dup_ids and len(ds) > 3:
@@ -218,6 +221,7 @@ def render_page(
         + "<html><head><title>Helix</title></head><body>\n"
         + '<div id="page"><div id="content">\n<h1>Gateway &gt; Connection &gt; Network</h1>\n'
         + info
+        + extra_html
         + tables
         + "</div></div></body></html>\n"
     )

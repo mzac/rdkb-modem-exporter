@@ -1,9 +1,11 @@
 from pathlib import Path
 
 import pytest
-from synthetic import SLOT_ID, UNLOCKED_QAM, render_page
+from synthetic import OFDM_ID, SLOT_ID, UNLOCKED_QAM, ds_columns, render_page, us_columns
 
+from rdkb_modem_exporter.models import Snapshot, summarize
 from rdkb_modem_exporter.parser import (
+    NoChannelTables,
     ParseError,
     is_login_page,
     parse_network_setup,
@@ -205,7 +207,8 @@ def test_real_pages_invariants(path):
             assert 5e6 <= c.frequency_hz <= 1.3e9
         if c.snr_db is not None:
             assert 10 <= c.snr_db <= 60
-    assert r.warnings == ()
+    # the only accepted warning: the firmware's duplicated primary-channel counters (P1-1)
+    assert all("identical counters" in w for w in r.warnings)
 
 
 def test_real_prod_24_2_pd():
@@ -216,11 +219,107 @@ def test_real_prod_24_2_pd():
     assert {c.channel_id for c in r.downstream} >= {1, 15, 16, 254, 255}
     prim = next(c for c in r.downstream if c.channel_id == 16)
     assert prim.index == 0 and prim.frequency_hz == 987_000_000  # primary listed first
-    assert all(c.unerrored is not None for c in r.downstream)
+    # the error table repeats ch 255's counters in ch 16's column: ch 16 gets none
+    assert (prim.unerrored, prim.corrected, prim.uncorrectable) == (None, None, None)
+    c255 = next(c for c in r.downstream if c.channel_id == 255)
+    assert (c255.unerrored, c255.corrected, c255.uncorrectable) == (3610246376, 3519801954, 3825)
+    others = [c for c in r.downstream if c.channel_id != 16]
+    assert all(c.unerrored is not None for c in others)
+    s = summarize(Snapshot(0.0, r.info, r.downstream, r.upstream))
+    assert s["total_uncorrectable"] == sum(c.uncorrectable for c in others) == 3825 + 4059
+    assert s["total_corrected"] == sum(c.corrected for c in others)
+    assert len(r.warnings) == 1 and "[16, 255]" in r.warnings[0]
     assert [c.frequency_hz for c in r.upstream] == [18e6, 25e6, 31e6, 38e6]
     assert all(c.kind == "sc-qam" and c.channel_type == "ATDMA" for c in r.upstream)
     i = r.info
     assert i.internet_up is True and i.model == "CGM4331COM" and i.hardware_version == "2.0"
-    assert i.firmware.startswith("Prod_24.2_PD")
+    assert i.firmware == "Prod_24.2_PD"  # "Prod_24.2_PD & Prod_24.2_PD" collapsed
     assert i.uptime_seconds and i.uptime_seconds > 100000
     assert not is_login_page(path.read_text(encoding="utf-8"))
+
+
+def _cols_with(**changes):
+    cols = [dict(c) for c in ds_columns()]
+    for cid, vals in changes.items():
+        next(c for c in cols if c["id"] == int(cid[1:])).update(vals)
+    return cols
+
+
+def test_identical_large_counters_on_two_qam_channels_dropped():
+    triple = {"unerrored": 3_000_000_000, "corr": 2_000_000_000, "uncorr": 1234}
+    r = parse_network_setup(render_page(ds_cols=_cols_with(c1=triple, c2=triple)))
+    by = {c.channel_id: c for c in r.downstream}
+    for cid in (1, 2):
+        assert (by[cid].unerrored, by[cid].corrected, by[cid].uncorrectable) == (None,) * 3
+    assert by[3].unerrored is not None
+    assert len(r.warnings) == 1 and "no counters for [1, 2]" in r.warnings[0]
+
+
+def test_identical_counters_kept_for_the_one_ofdm_channel():
+    triple = {"unerrored": 3_610_246_376, "corr": 3_519_801_954, "uncorr": 3825}
+    r = parse_network_setup(render_page(ds_cols=_cols_with(c1=triple, **{f"c{OFDM_ID}": triple})))
+    by = {c.channel_id: c for c in r.downstream}
+    assert by[1].unerrored is None and by[OFDM_ID].unerrored == 3_610_246_376
+
+
+@pytest.mark.parametrize("triple", [(0, 0, 0), (5, 0, 0), (999_999, 3, 1)])
+def test_equal_small_counters_are_kept(triple):
+    t = {"unerrored": triple[0], "corr": triple[1], "uncorr": triple[2]}
+    r = parse_network_setup(render_page(ds_cols=_cols_with(c1=t, c2=t, c3=t)))
+    by = {c.channel_id: c for c in r.downstream}
+    assert all((by[i].unerrored, by[i].corrected, by[i].uncorrectable) == triple for i in (1, 2, 3))
+    assert r.warnings == ()
+
+
+def test_duplicate_counters_also_dropped_when_joined_by_position():
+    triple = {"unerrored": 3_000_000_000, "corr": 2_000_000_000, "uncorr": 9}
+    r = parse_network_setup(render_page(ds_cols=_cols_with(c1=triple, c2=triple), errors_ids=False))
+    by = {c.channel_id: c for c in r.downstream}
+    assert by[1].unerrored is None and by[2].unerrored is None
+
+
+@pytest.mark.parametrize(
+    "slot",
+    [
+        {"lock": "Not locked", "freq_hz": None, "snr": 0.0, "power": 0.0, "mod": "QAM256"},
+        {"lock": "Not Locked", "freq_hz": 0, "snr": 0, "power": None, "mod": ""},
+        {"lock": "", "freq_hz": None, "snr": None, "power": 0.0, "mod": "Unknown"},
+    ],
+)
+def test_placeholder_columns_are_dropped(slot):
+    r = parse_network_setup(render_page(ds_cols=_cols_with(**{f"c{SLOT_ID}": slot})))
+    assert SLOT_ID not in {c.channel_id for c in r.downstream}
+    assert len(r.downstream) == 33
+
+
+def test_unlocked_with_a_frequency_is_not_a_placeholder():
+    slot = {"lock": "Not locked", "freq_hz": 999_000_000, "snr": 0.0, "power": 0.0}
+    r = parse_network_setup(render_page(ds_cols=_cols_with(**{f"c{SLOT_ID}": slot})))
+    assert SLOT_ID in {c.channel_id for c in r.downstream}
+
+
+def test_upstream_placeholder_zero_values_dropped():
+    slot = {"id": 9, "lock": "Not Locked", "freq_hz": None, "sym": 0, "power": 0.0,
+            "mod": "", "type": ""}  # fmt: skip
+    r = parse_network_setup(render_page(us_cols=[*us_columns(), slot]))
+    assert [c.channel_id for c in r.upstream] == [1, 2, 3, 4]
+
+
+def test_password_field_on_stats_page_is_not_the_login_page():
+    html = render_page(extra_html='<form><input type="password" name="wifi" value=""></form>')
+    assert not is_login_page(html)
+    assert is_login_page('<html><form><input type="password"></form></html>')
+
+
+def test_no_tables_is_its_own_parse_error_subclass():
+    with pytest.raises(NoChannelTables):
+        parse_network_setup(render_page(no_tables=True))
+
+
+@pytest.mark.parametrize(
+    "text,want",
+    [("Prod_24.2_PD & Prod_24.2_PD", "Prod_24.2_PD"), ("A & B", "A & B"), ("X1", "X1")],
+)
+def test_firmware_two_equal_banks_collapsed(text, want):
+    html = render_page(model_rows=True).replace("Prod_SYNTH", text.replace("&", "&amp;"))
+    assert parse_network_setup(html).info.firmware == want
