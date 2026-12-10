@@ -41,6 +41,12 @@ spec:
                 secretKeyRef:
                   name: rdkb-modem-exporter
                   key: MODEM_PASSWORD
+            # Optional web UI login (create the Secret with a WEB_PASSWORD key; see README):
+            # - name: WEB_USERNAME
+            #   value: viewer
+            # - name: WEB_PASSWORD
+            #   valueFrom: {secretKeyRef: {name: rdkb-modem-exporter, key: WEB_PASSWORD}}
+            # - {name: WEB_AUTH_METRICS, value: "true"}   # also protect /metrics (then use basicAuth below)
             # Optional MQTT / Home Assistant: set MQTT_HOST (and the optional Secret keys) to turn it on.
             # - name: MQTT_HOST
             #   value: mqtt.example.net

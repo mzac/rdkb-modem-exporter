@@ -156,6 +156,9 @@ All settings are environment variables. Only `MODEM_PASSWORD` (or `MODEM_PASSWOR
 | `HISTORY_ENABLED` | `true` | Keep history in SQLite (UI charts, 1 h / 24 h error windows) |
 | `RETENTION_DAYS` | `30` | History retention |
 | `DB_MAX_MB` | `256` | Size cap; oldest data is dropped first |
+| `WEB_USERNAME` | unset | With `WEB_PASSWORD`: turns on HTTP Basic login for the UI and `/api/*` (see [Securing the web UI](#securing-the-web-ui)). Setting only one of the two is a start-up error |
+| `WEB_PASSWORD` / `WEB_PASSWORD_FILE` | unset | The UI password (or a file holding it); never logged, shown as `***` in the config dump |
+| `WEB_AUTH_METRICS` | `false` | `true` also protects `/metrics` with the same login (needs the two above). `/healthz` and `/readyz` always stay open |
 | `MQTT_HOST` | unset | **MQTT is off unless this is set** |
 | `MQTT_PORT` | `1883` | |
 | `MQTT_USERNAME` / `MQTT_PASSWORD` | | |
@@ -178,8 +181,39 @@ All settings are environment variables. Only `MODEM_PASSWORD` (or `MODEM_PASSWOR
 | `/api/v1/history?metric=&range=` | History series (`ds_snr`, `ds_power`, `us_power`, `errors_rate`, `locked`, ...) |
 | `/api/v1/polls`, `/api/v1/events`, `/api/v1/thresholds` | Poll log, events, the signal-level table |
 
-The UI and API have **no login** by design and are read-only. Keep them on your LAN or behind your
-reverse proxy's authentication.
+The UI and API are read-only and have **no login unless you set one** (next section). Without it,
+keep them on your LAN or behind your reverse proxy's authentication.
+
+### Securing the web UI
+
+Optional, off by default (most people run one modem on a home LAN). Set both variables and restart:
+
+```sh
+WEB_USERNAME=viewer
+WEB_PASSWORD_FILE=/run/secrets/web_password     # or WEB_PASSWORD=...
+```
+
+* HTTP **Basic** auth on the UI and `/api/*`; your browser shows its own login prompt. The password
+  is compared in constant time, failed attempts from one address are slowed down (up to 3 s each),
+  and it is never logged or shown (the config in `/api/v1/status` only says `web_auth: true`).
+* `/healthz` and `/readyz` stay open so Docker and Kubernetes probes keep working.
+* `/metrics` stays open by default so existing scrapers keep working. `WEB_AUTH_METRICS=true`
+  protects it too; give Prometheus the same credentials:
+
+  ```yaml
+  scrape_configs:
+    - job_name: modem
+      basic_auth: {username: viewer, password_file: /etc/prometheus/modem-web-password}
+      static_configs: [{targets: ["modem-exporter.lan:8080"]}]
+  ```
+
+  With the Prometheus or VictoriaMetrics operator use `basicAuth` on the endpoint (username and
+  password are Secret references); the Helm chart wires this for you, see
+  [charts/rdkb-modem-exporter](charts/rdkb-modem-exporter/README.md#securing-the-web-ui).
+* **Basic auth over plain HTTP is only obfuscation**: anyone on the path can read the password.
+  Put the exporter behind a reverse proxy or ingress that terminates TLS (Caddy, nginx, Traefik) for
+  anything beyond a trusted LAN; the proxy can also do the login itself instead of these variables.
+  Behind a proxy all clients share the proxy's address, so the failed-login slow-down applies to them together.
 
 ## Prometheus and Grafana
 
@@ -269,9 +303,20 @@ scripts, comments, MACs, public IPv4/IPv6 addresses. It aborts if your password 
 output. **Read the file before sharing it**, then open a *New modem* issue with it and your model,
 firmware and ISP. Details: [docs/fixtures.md](docs/fixtures.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Screenshots
+
+*Draft: generated from synthetic demo data (`rdkb-modem-exporter demo`), not a real modem. They will
+be redone after the design review.*
+
+| | |
+|---|---|
+| ![Overview, light](docs/images/overview-light.png) | ![Overview, dark](docs/images/overview-dark.png) |
+| ![Channels](docs/images/channels.png) | ![History](docs/images/history.png) |
+
 ## Security
 
-* The UI, API and `/metrics` are unauthenticated and read-only; nothing in them can reach the modem.
+* The UI, API and `/metrics` are read-only and unauthenticated unless you set `WEB_USERNAME` +
+  `WEB_PASSWORD` (see Securing the web UI); nothing in them can reach the modem.
 * Traffic to the modem is plain HTTP by default because that is what the gateway serves on the LAN.
 * The admin password is read from the environment or a file and never logged, stored, or exposed.
 * Never stored or exported: serial numbers, MAC addresses, Wi-Fi names or keys. The WAN IP is in the

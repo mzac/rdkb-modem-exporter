@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from rdkb_modem_exporter import __version__, api, metrics
 from rdkb_modem_exporter import thresholds as th
+from rdkb_modem_exporter.auth import REALM, Authenticator
 from rdkb_modem_exporter.config import Config
 from rdkb_modem_exporter.state import State
 
@@ -84,6 +85,17 @@ class Context:
     storage: object | None = None
     clock: object = time.time
     static: dict = field(default_factory=load_static)
+    auth: Authenticator | None = None
+    sleep: object = time.sleep  # the delay after a failed login (tests replace it)
+
+    def __post_init__(self) -> None:
+        if self.auth is None and self.cfg.web_auth_enabled:
+            self.auth = Authenticator(
+                self.cfg.web_username,
+                self.cfg.web_password,
+                self.cfg.web_auth_metrics,
+                self.clock,
+            )
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -97,7 +109,15 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         log.debug("%s %s", self.address_string(), fmt % args)
 
-    def _send(self, status: int, body: bytes, ctype: str, max_age: int = 0, head: bool = False):
+    def _send(
+        self,
+        status: int,
+        body: bytes,
+        ctype: str,
+        max_age: int = 0,
+        head: bool = False,
+        extra: dict | None = None,
+    ):
         enc = (self.headers.get("Accept-Encoding") or "").lower()
         gz = (
             "gzip" in enc and len(body) > 1024 and ctype.startswith(_COMPRESSIBLE) and status == 200
@@ -110,6 +130,8 @@ class Handler(BaseHTTPRequestHandler):
         if gz:
             self.send_header("Content-Encoding", "gzip")
         self.send_header("Vary", "Accept-Encoding")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cache-Control", f"max-age={max_age}" if max_age else "no-store")
@@ -165,6 +187,8 @@ class Handler(BaseHTTPRequestHandler):
         parts = urlsplit(self.path)
         path, query = parts.path, parse_qs(parts.query)
         now = ctx.clock()
+        if ctx.auth is not None and ctx.auth.required(path) and not self._authorized():
+            return self._unauthorized(path, head)
         if path in ctx.static:
             data, ctype, age = ctx.static[path]
             return self._send(200, data, ctype, age, head)
@@ -185,6 +209,28 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/static/"):
             return self._send(404, b"not found\n", "text/plain", head=head)
         self._send(404, b"not found\n", "text/plain", head=head)
+
+    def _authorized(self) -> bool:
+        auth = self.ctx.auth
+        client = self.client_address[0]
+        creds = auth.parse(self.headers.get("Authorization"))
+        if creds is not None and auth.check(*creds):
+            auth.success(client)
+            return True
+        if creds is not None:  # a wrong attempt, not the browser's first credential-less request
+            self.ctx.sleep(auth.failure_delay(client))
+        return False
+
+    def _unauthorized(self, path: str, head: bool):
+        challenge = {"WWW-Authenticate": f'Basic realm="{REALM}", charset="UTF-8"'}
+        if path.startswith("/api/"):
+            body, ctype = (
+                json.dumps({"error": "authentication required"}).encode(),
+                "application/json",
+            )
+        else:
+            body, ctype = b"authentication required\n", "text/plain; charset=utf-8"
+        self._send(401, body, ctype, head=head, extra=challenge)
 
     def _history_on(self):
         if not self.ctx.cfg.history_enabled or self.ctx.storage is None:

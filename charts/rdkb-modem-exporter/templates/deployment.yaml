@@ -87,6 +87,17 @@ spec:
                 secretKeyRef:
                   name: {{ include "rdkb.secretName" . }}
                   key: {{ .Values.secretKeys.modemPassword }}
+            {{- if .Values.web.auth.enabled }}
+            - {name: WEB_USERNAME, value: {{ required "web.auth.username is required when web.auth.enabled" .Values.web.auth.username | quote }}}
+            - name: WEB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "rdkb.secretName" . }}
+                  key: {{ .Values.secretKeys.webPassword }}
+            {{- if .Values.web.auth.metrics }}
+            - {name: WEB_AUTH_METRICS, value: "true"}
+            {{- end }}
+            {{- end }}
             {{- if .Values.mqtt.enabled }}
             {{- if .Values.mqtt.username }}
             # a user name is not a secret: a plain value works with existingSecret too

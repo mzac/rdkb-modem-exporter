@@ -19,6 +19,12 @@ modem:
   backoffMax: 900         # cap in s of the exponential poll backoff after failures
   breakerThreshold: 3     # consecutive failures that pause polling (circuit breaker)
   password: ""            # ONLY for non-GitOps installs: the chart then creates a Secret from it. Prefer existingSecret
+web:
+  auth:                   # optional HTTP Basic login for the UI and /api/* (off by default)
+    enabled: false
+    username: ""          # plain value (not a secret); required when enabled
+    password: ""          # ONLY for the chart-made Secret; prefer existingSecret key WEB_PASSWORD
+    metrics: false        # also protect /metrics; the ServiceMonitor / VMServiceScrape then get basicAuth
 pollInterval: 120         # seconds between polls, minimum 60
 pollJitter: 10            # +/- percent random jitter on every poll delay
 staleAfter: ""            # seconds after which the last snapshot is no longer exported; "" = default
@@ -49,6 +55,8 @@ secretKeys:
   modemPassword: MODEM_PASSWORD
   mqttUsername: MQTT_USERNAME
   mqttPassword: MQTT_PASSWORD
+  webUsername: WEB_USERNAME   # only read by the scrape basicAuth (the pod gets the user name as a plain value)
+  webPassword: WEB_PASSWORD
 
 extraEnv: []              # extra container env entries (list of name/value or valueFrom)
 

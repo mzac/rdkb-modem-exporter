@@ -32,10 +32,28 @@ Rendering without `existingSecret` or `modem.password` fails on purpose.
 | `MODEM_PASSWORD` | the gateway's admin password | yes |
 | `MQTT_USERNAME` | MQTT user (or set `mqtt.username` as a plain value) | no |
 | `MQTT_PASSWORD` | MQTT password | no |
+| `WEB_PASSWORD` | web UI password, when `web.auth.enabled` | with `web.auth` |
+| `WEB_USERNAME` | same user name again: read ONLY by the scrape `basicAuth` (the pod gets it as a plain value) | with `web.auth.metrics` and your own Secret |
 
 Key names can be changed with `secretKeys.*`. `modem.password` / `mqtt.password` make the chart
 render its own Secret: convenient for a quick test, but the password then lives in your values
 file and in the Helm release. Prefer `existingSecret`.
+
+### Securing the web UI
+
+```sh
+kubectl -n modem create secret generic modem-exporter \
+  --from-literal=MODEM_PASSWORD='the-modem-admin-password' \
+  --from-literal=WEB_USERNAME=viewer --from-literal=WEB_PASSWORD='a-long-password'
+helm upgrade --install modem oci://ghcr.io/mzac/charts/rdkb-modem-exporter -n modem \
+  --set existingSecret=modem-exporter --set web.auth.enabled=true --set web.auth.username=viewer
+```
+
+HTTP Basic auth on the UI and `/api/*`; `/healthz` and `/readyz` (the probes) stay open. `/metrics`
+stays open unless `web.auth.metrics=true`; then the ServiceMonitor / VMServiceScrape the chart
+renders get `basicAuth` pointing at keys `WEB_USERNAME` and `WEB_PASSWORD` of the same Secret (the
+chart-made Secret has both; with your own Secret add the `WEB_USERNAME` key). Basic auth over plain
+HTTP is only obfuscation: terminate TLS at your ingress / HTTPRoute.
 
 ### Argo CD / GitOps
 
@@ -57,6 +75,10 @@ the modem and fight over its single admin session.
 | `modem.loginMinInterval` | `300` | At most one login per this many seconds |
 | `modem.backoffMax` | `900` | Cap of the exponential backoff after failed polls, seconds |
 | `modem.breakerThreshold` | `3` | Failed polls in a row before polling slows to `backoffMax` |
+| `web.auth.enabled` | `false` | HTTP Basic login for the UI and API (see above) |
+| `web.auth.username` | `""` | Login name (plain value, required when enabled) |
+| `web.auth.password` | `""` | Chart-made Secret only; prefer `existingSecret` key `WEB_PASSWORD` |
+| `web.auth.metrics` | `false` | Also protect `/metrics`; wires `basicAuth` into the ServiceMonitor / VMServiceScrape |
 | `pollInterval` | `120` | Seconds between polls (minimum 60) |
 | `pollJitter` | `10` | +/- percent random jitter on every delay |
 | `staleAfter` | `""` | Seconds after which the last snapshot is no longer exported; empty = max(3 x pollInterval, 600) |

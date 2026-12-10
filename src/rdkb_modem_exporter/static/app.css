@@ -46,8 +46,19 @@ table.data td:first-child, table.data th:first-child { text-align: left; }
 .ranges button { margin-right: 6px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 4px;
   background: var(--card); color: var(--fg); cursor: pointer; }
 .ranges button.on { border-color: var(--good); font-weight: 700; }
-.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 14px; }
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 14px; }
+/* min-width: a wide uPlot legend must not stretch the grid track (charts overlapped) */
+.chart { min-width: 0; }
 .chart h3 { font-size: 13px; margin: 4px 0; }
-.chart .plot { width: 100%; }
+.chart .plot { width: 100%; min-width: 0; overflow: hidden; }
 .u-legend { font-size: 11px; }
 @media (max-width: 480px) { .charts { grid-template-columns: 1fr; } body { padding: 8px; } }
+.chart { position: relative; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; background: var(--card); }
+.chart .sum { margin: 0 0 2px; }
+.chart .tip { position: absolute; left: 8px; right: 8px; bottom: 4px; font-size: 11px; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.chart .u-legend { max-width: 100%; overflow: hidden; }
+.chanlegend { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin: 8px 0; }
+.chip { font: inherit; font-size: 11px; padding: 1px 7px; border: 1px solid var(--line); border-left: 4px solid var(--c);
+  border-radius: 4px; background: var(--card); color: var(--fg); cursor: pointer; }
+.chip[aria-pressed="true"] { border-color: var(--c); font-weight: 700; }

@@ -1,4 +1,4 @@
-"""Command line: serve (default) | once | capture | healthcheck | version."""
+"""Command line: serve (default) | once | capture | demo | healthcheck | version."""
 
 from __future__ import annotations
 
@@ -39,6 +39,17 @@ def _parser() -> argparse.ArgumentParser:
     cap.add_argument("--out", required=True, metavar="FILE")
     cap.add_argument("--raw", action="store_true", help="do not sanitize (never commit the file)")
     sub.add_parser("healthcheck", help="GET /healthz of the local server (Docker HEALTHCHECK)")
+    demo = sub.add_parser(
+        "demo",
+        help="serve the UI on synthetic data (no modem, nothing is contacted)",
+        description="Serve the real UI, API and /metrics on synthetic data: no modem is contacted.",
+    )
+    demo.add_argument("--port", type=int, default=8080)
+    demo.add_argument("--addr", default="127.0.0.1", help="listen address (default 127.0.0.1)")
+    demo.add_argument("--days", type=float, default=10, help="days of history (default 10)")
+    demo.add_argument("--interval", type=float, default=30, help="seconds between new readings")
+    demo.add_argument("--data-dir", help="keep the SQLite history here (default: a temp dir)")
+    demo.add_argument("--seed", type=int, default=7)
     sub.add_parser("version", help="print the version")
     return p
 
@@ -154,6 +165,18 @@ def main(argv: Sequence[str] | None = None, environ: Mapping[str, str] | None = 
         return cmd_once(args, environ)
     if cmd == "capture":
         return cmd_capture(args, environ)
+    if cmd == "demo":
+        from rdkb_modem_exporter.demo import run_demo
+
+        try:
+            return run_demo(
+                environ, port=args.port, addr=args.addr, days=args.days,
+                interval=args.interval, data_dir=args.data_dir, seed=args.seed,
+            )  # fmt: skip
+        except ConfigError as e:
+            for line in e.errors:
+                print(f"config error: {line}", file=sys.stderr)
+            return 2
     from rdkb_modem_exporter.app import run_serve
 
     return run_serve(environ)

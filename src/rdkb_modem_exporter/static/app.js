@@ -2,7 +2,7 @@
 (function () {
   const $ = (id) => document.getElementById(id);
   const RANGES = [["1 h", 3600], ["6 h", 21600], ["24 h", 86400], ["7 d", 604800], ["30 d", 2592000]];
-  const state = { range: 86400, current: null, status: null, charts: [], sort: { ds: ["freq", 1], us: ["freq", 1] }, thresholds: null, lastOk: 0 };
+  const state = { range: 86400, current: null, status: null, charts: [], sort: { ds: ["freq", 1], us: ["freq", 1] }, thresholds: null, lastOk: 0, focusLabel: null };
 
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -15,8 +15,13 @@
     if (!r.ok) {
       let msg = r.status;
       try { msg = (await r.json()).error || msg; } catch (e) { /* ignore */ }
+      if (r.status === 401 && !sessionStorage.getItem("rdkb401")) {
+        // credentials were dropped or changed: reload once so the browser asks again
+        sessionStorage.setItem("rdkb401", "1"); location.reload();
+      }
       const err = new Error(String(msg)); err.status = r.status; throw err;
     }
+    sessionStorage.removeItem("rdkb401");
     return r.json();
   }
   const num = (v, d) => (v === null || v === undefined ? "n/a" : Number(v).toFixed(d === undefined ? 1 : d));
@@ -192,38 +197,116 @@
     ds_snr: [30, 33], ds_power: [-10, -7, 7, 10], us_power: [30, 35, 49, 52],
   };
   function color(i, n) { return "hsl(" + Math.round((360 * i) / Math.max(n, 1)) + " 65% 50%)"; }
-  function destroyCharts() { for (const c of state.charts) c.destroy(); state.charts = []; $("charts").replaceChildren(); }
+  // y axis wide enough for its longest tick label (a fixed width clipped "4,000,000")
+  function axisSize(self, values, axisIdx, cycleNum) {
+    const axis = self.axes[axisIdx];
+    if (cycleNum > 1) return axis._size;
+    let size = axis.ticks.size + axis.gap + (axis.label ? 22 : 0);
+    const longest = (values || []).reduce((a, v) => (String(v).length > a.length ? String(v) : a), "");
+    if (longest) { self.ctx.font = axis.font[0]; size += self.ctx.measureText(longest).width / devicePixelRatio; }
+    return Math.ceil(size);
+  }
+  // x ticks that fit the range: clock times inside a day, dates beyond; the date shows at midnight
+  function timeTicks(u, splits) {
+    const step = splits.length > 1 ? splits[1] - splits[0] : 3600;
+    const day = { month: "short", day: "numeric" };
+    const clock = { hour: "2-digit", minute: "2-digit", hour12: false };
+    return splits.map((v, i) => {
+      const d = new Date(v * 1000);
+      if (step >= 20 * 3600) return d.toLocaleDateString([], day);
+      const midnight = d.getHours() === 0 && d.getMinutes() === 0;
+      if (midnight || i === 0) return d.toLocaleDateString([], day) + (midnight ? "" : " " + d.toLocaleTimeString([], clock));
+      return d.toLocaleTimeString([], clock);
+    });
+  }
+  function destroyCharts() {
+    for (const c of state.charts) { if (c._ro) c._ro.disconnect(); c.destroy(); }
+    state.charts = []; $("charts").replaceChildren();
+  }
+  function stat(series) {
+    let lo = Infinity, hi = -Infinity, sum = 0, n = 0;
+    for (const s of series) for (const v of s.values) if (v !== null && v !== undefined) { lo = Math.min(lo, v); hi = Math.max(hi, v); sum += v; n++; }
+    return n ? { lo, hi, avg: sum / n } : null;
+  }
+  // the channel highlighted from the shared legend (matched by label across charts)
+  function applyFocus() {
+    for (const u of state.charts) {
+      // setSeries(i, {focus}) focuses series i whatever the value; null clears the focus
+      const idx = state.focusLabel === null ? -1 : u.series.findIndex((x, i) => i && x.label === state.focusLabel);
+      u.setSeries(idx > 0 ? idx : null, { focus: true }, false);
+    }
+    for (const chip of $("chanlegend").children) chip.setAttribute("aria-pressed", chip.dataset.label === state.focusLabel ? "true" : "false");
+  }
+  function buildChannelLegend(series, colors) {
+    const box = $("chanlegend"); box.replaceChildren();
+    box.hidden = !series.length;
+    if (!series.length) return;
+    box.appendChild(el("span", "muted", "Channels (click to highlight one in every chart):"));
+    series.forEach((s, i) => {
+      const chip = el("button", "chip", s.label.replace(/ \(.*$/, "") + " " + (s.label.match(/\((.*)\)/) || ["", ""])[1]);
+      chip.type = "button"; chip.dataset.label = s.label; chip.setAttribute("aria-pressed", "false");
+      chip.style.setProperty("--c", colors[i]);
+      chip.addEventListener("click", () => { state.focusLabel = state.focusLabel === s.label ? null : s.label; applyFocus(); });
+      box.appendChild(chip);
+    });
+  }
   function addChart(title, t, series, opts) {
     const box = el("div", "chart"); box.appendChild(el("h3", "", title));
+    const st = t.length ? stat(series) : null;
+    if (st) box.appendChild(el("div", "muted sum", "min " + num(st.lo, 2) + " / avg " + num(st.avg, 2) + " / max " + num(st.hi, 2) + " " + (opts.unit || "")));
     const plot = el("div", "plot"); box.appendChild(plot); $("charts").appendChild(box);
     if (!t.length) { plot.appendChild(el("p", "muted", "no data in this range yet")); return; }
     const n = series.length;
     const many = n > 6;
     const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
     const axis = dark ? "#8b949e" : "#59636e", grid = dark ? "#30363d" : "#e6e8eb";
+    const tip = el("div", "tip"); tip.hidden = true; plot.appendChild(tip);
     const o = {
-      width: Math.max(plot.clientWidth || 400, 280), height: 220,
+      width: Math.max(plot.clientWidth || 300, 200), height: 220,
       cursor: { sync: { key: "rdkb" }, focus: { prox: 30 } },
-      focus: { alpha: 0.3 },
-      legend: { show: true, live: !many },
+      focus: { alpha: 0.15 },
+      legend: { show: !many },  // many channels: shared chip legend + hover tooltip instead
       scales: { x: { time: true } },
-      axes: [{ stroke: axis, grid: { stroke: grid } }, { stroke: axis, grid: { stroke: grid }, label: opts.unit || "" }],
+      axes: [{ stroke: axis, grid: { stroke: grid }, space: 70, values: timeTicks },
+        { stroke: axis, grid: { stroke: grid }, label: opts.unit || "", size: axisSize }],
       series: [{}].concat(series.map((s, i) => Object.assign({
         label: s.label, stroke: s.color || color(i, n), width: many ? 1 : 1.5, spanGaps: false,
       }, s.extra || {}))),
-      hooks: opts.lines ? { draw: [(u) => {
-        const ctx = u.ctx; ctx.save(); ctx.strokeStyle = "rgba(128,128,128,0.5)"; ctx.setLineDash([4, 4]);
-        for (const v of opts.lines) {
-          const y = Math.round(u.valToPos(v, "y", true));
-          if (y < u.bbox.top || y > u.bbox.top + u.bbox.height) continue;
-          ctx.beginPath(); ctx.moveTo(u.bbox.left, y); ctx.lineTo(u.bbox.left + u.bbox.width, y); ctx.stroke();
-        }
-        ctx.restore();
-      }] } : {},
+      hooks: {
+        setCursor: [(u) => {
+          const idx = u.cursor.idx;
+          if (!many || idx === null || idx === undefined || u.cursor.top < 0) { tip.hidden = true; return; }
+          let best = -1, bd = Infinity;
+          for (let i = 1; i < u.series.length; i++) {
+            const v = u.data[i][idx]; if (v === null || v === undefined) continue;
+            const d = Math.abs(u.valToPos(v, "y") - u.cursor.top);
+            if (d < bd) { bd = d; best = i; }
+          }
+          if (best < 0) { tip.hidden = true; return; }
+          tip.textContent = new Date(u.data[0][idx] * 1000).toLocaleString() + "  " + u.series[best].label + ": " + num(u.data[best][idx], 2);
+          tip.hidden = false;
+        }],
+        draw: opts.lines ? [(u) => {
+          const ctx = u.ctx; ctx.save(); ctx.strokeStyle = "rgba(128,128,128,0.5)"; ctx.setLineDash([4, 4]);
+          for (const v of opts.lines) {
+            const y = Math.round(u.valToPos(v, "y", true));
+            if (y < u.bbox.top || y > u.bbox.top + u.bbox.height) continue;
+            ctx.beginPath(); ctx.moveTo(u.bbox.left, y); ctx.lineTo(u.bbox.left + u.bbox.width, y); ctx.stroke();
+          }
+          ctx.restore();
+        }] : [],
+      },
     };
     const u = new uPlot(o, [t].concat(series.map((s) => s.values)), plot);
-    u._box = plot;
+    // each chart follows its OWN container (never the window or its legend)
+    let lastW = o.width;
+    u._ro = new ResizeObserver(() => {
+      const w = Math.floor(plot.clientWidth);
+      if (w >= 120 && Math.abs(w - lastW) >= 2) { lastW = w; u.setSize({ width: w, height: 220 }); }
+    });
+    u._ro.observe(plot);
     state.charts.push(u);
+    return u;
   }
   function fromHistory(h) { return h.series.map((s) => ({ label: s.label, values: s.values })); }
   async function loadCharts() {
@@ -239,6 +322,8 @@
       return;
     }
     destroyCharts();
+    const dsSeries = fromHistory(data[0]);
+    buildChannelLegend(dsSeries, dsSeries.map((s, i) => color(i, dsSeries.length)));
     addChart("Downstream SNR / MER (dB)", data[0].t, fromHistory(data[0]), { unit: "dB", lines: LINES.ds_snr });
     addChart("Downstream power (dBmV)", data[1].t, fromHistory(data[1]), { unit: "dBmV", lines: LINES.ds_power });
     addChart("Upstream power (dBmV)", data[2].t, fromHistory(data[2]), { unit: "dBmV", lines: LINES.us_power });
@@ -249,6 +334,7 @@
       { label: "duration (s)", values: p.duration_s, color: "#1f6feb" },
       { label: "failed poll", values: p.ok.map((v, i) => (v === 0 ? p.duration_s[i] : null)), color: "#cf222e", extra: { width: 0, points: { show: true, size: 9, fill: "#cf222e" } } },
     ], { unit: "s" });
+    applyFocus();
   }
   async function loadEvents() {
     const t = $("events"); t.replaceChildren();
@@ -287,10 +373,11 @@
     const box = $("ranges");
     for (const [label, secs] of RANGES) {
       const b = el("button", secs === state.range ? "on" : "", label);
+      b.type = "button"; b.setAttribute("aria-pressed", secs === state.range ? "true" : "false");
       b.addEventListener("click", () => {
         state.range = secs;
-        for (const x of box.children) x.className = "";
-        b.className = "on"; loadCharts();
+        for (const x of box.children) { x.className = ""; x.setAttribute("aria-pressed", "false"); }
+        b.className = "on"; b.setAttribute("aria-pressed", "true"); loadCharts();
       });
       box.appendChild(b);
     }
@@ -302,13 +389,6 @@
       b.hidden = secs > keep;
     }
   }
-  let resizeTimer = null;
-  window.addEventListener("resize", () => {
-    clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => {
-      for (const u of state.charts) u.setSize({ width: Math.max(u._box.clientWidth || 400, 280), height: 220 });
-    }, 200);
-  });
   async function init() {
     buildRanges(); loadLegend();
     await refreshLive(); limitRanges(); await refreshSlow();

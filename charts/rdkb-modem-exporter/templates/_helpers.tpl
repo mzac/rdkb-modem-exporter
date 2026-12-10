@@ -50,5 +50,10 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end -}}
 
 {{- define "rdkb.chartSecret" -}}
-{{- if and (not .Values.existingSecret) .Values.modem.password -}}true{{- end -}}
+{{- if and (not .Values.existingSecret) (or .Values.modem.password (and .Values.web.auth.enabled .Values.web.auth.password)) -}}true{{- end -}}
+{{- end -}}
+
+{{/* Scrape credentials are wanted only when /metrics itself is protected. */}}
+{{- define "rdkb.metricsBasicAuth" -}}
+{{- if and .Values.web.auth.enabled .Values.web.auth.metrics -}}true{{- end -}}
 {{- end -}}

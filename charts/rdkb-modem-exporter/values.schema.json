@@ -211,6 +211,12 @@
         },
         "mqttPassword": {
           "type": "string"
+        },
+        "webUsername": {
+          "type": "string"
+        },
+        "webPassword": {
+          "type": "string"
         }
       }
     },
@@ -446,6 +452,31 @@
     },
     "priorityClassName": {
       "type": "string"
+    },
+    "web": {
+      "type": "object",
+      "properties": {
+        "auth": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "username": {
+              "type": "string",
+              "pattern": "^[^:]*$"
+            },
+            "password": {
+              "type": "string"
+            },
+            "metrics": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

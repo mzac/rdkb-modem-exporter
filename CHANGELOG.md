@@ -2,6 +2,23 @@
 
 All notable changes. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.1.0] - unreleased
+
+### Added
+* **Optional web UI login**: `WEB_USERNAME` + `WEB_PASSWORD` (or `WEB_PASSWORD_FILE`) turn on HTTP
+  Basic auth for the UI and `/api/*`. `/healthz` and `/readyz` stay open; `/metrics` is open unless
+  `WEB_AUTH_METRICS=true`. Constant-time comparison, failed attempts slowed per client, password
+  masked everywhere. Only one of the two variables set is a start-up error. Chart: `web.auth.*`
+  values, Secret key `WEB_PASSWORD`, scrape `basicAuth` wired for ServiceMonitor / VMServiceScrape.
+* **`rdkb-modem-exporter demo`**: the real UI on seeded synthetic data (10 days of history, no modem
+  contacted), and `scripts/screenshots.py` to regenerate the README screenshots.
+
+### Fixed
+* UI: the history charts could overlap on wide screens (a wide uPlot legend stretched the grid
+  track). Each chart is now sized from its own container, x-axis ticks fit the range, and the
+  per-chart legends of the 18-channel charts are replaced by one shared channel picker and a hover
+  tooltip. A y-axis label no longer collides with long tick values.
+
 ## [2.0.0] - 2026-12-10
 
 Complete rewrite. The project is renamed from `helix_modem_stats` to **`rdkb-modem-exporter`**
