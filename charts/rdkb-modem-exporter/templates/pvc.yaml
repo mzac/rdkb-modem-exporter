@@ -5,9 +5,14 @@ metadata:
   name: {{ include "rdkb.fullname" . }}
   labels:
     {{- include "rdkb.labels" . | nindent 4 }}
-  {{- with .Values.persistence.annotations }}
+  {{- if or .Values.persistence.annotations .Values.persistence.keep }}
   annotations:
+    {{- if .Values.persistence.keep }}
+    helm.sh/resource-policy: keep
+    {{- end }}
+    {{- with .Values.persistence.annotations }}
     {{- toYaml . | nindent 4 }}
+    {{- end }}
   {{- end }}
 spec:
   accessModes:

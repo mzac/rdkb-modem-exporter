@@ -1,34 +1,451 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
-  "additionalProperties": true,
+  "additionalProperties": false,
   "properties": {
-    "image": {"type": "object", "properties": {"repository": {"type": "string"}, "tag": {"type": "string"}, "digest": {"type": "string"}, "pullPolicy": {"enum": ["Always", "IfNotPresent", "Never"]}}},
+    "global": {
+      "type": "object"
+    },
+    "image": {
+      "type": "object",
+      "properties": {
+        "repository": {
+          "type": "string"
+        },
+        "tag": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^(sha256:[0-9a-f]{64})?$"
+        },
+        "pullPolicy": {
+          "enum": [
+            "Always",
+            "IfNotPresent",
+            "Never"
+          ]
+        }
+      }
+    },
+    "imagePullSecrets": {
+      "type": "array"
+    },
+    "nameOverride": {
+      "type": "string"
+    },
+    "fullnameOverride": {
+      "type": "string"
+    },
     "modem": {
       "type": "object",
       "properties": {
-        "url": {"type": "string", "pattern": "^https?://"},
-        "username": {"type": "string"},
-        "tlsVerify": {"type": "boolean"},
-        "timeout": {"type": "integer", "minimum": 5, "maximum": 120},
-        "connectTimeout": {"type": "integer", "minimum": 1, "maximum": 30},
-        "requestGap": {"type": "number", "minimum": 0, "maximum": 10},
-        "sessionMode": {"enum": ["reuse", "per_poll"]},
-        "loginMinInterval": {"type": "integer", "minimum": 0, "maximum": 3600},
-        "backoffMax": {"type": "integer", "minimum": 60, "maximum": 3600},
-        "breakerThreshold": {"type": "integer", "minimum": 2, "maximum": 20},
-        "password": {"type": "string"}
+        "url": {
+          "type": "string",
+          "pattern": "^https?://"
+        },
+        "username": {
+          "type": "string"
+        },
+        "tlsVerify": {
+          "type": "boolean"
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 120
+        },
+        "connectTimeout": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30
+        },
+        "requestGap": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "sessionMode": {
+          "enum": [
+            "reuse",
+            "per_poll"
+          ]
+        },
+        "loginMinInterval": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600
+        },
+        "backoffMax": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 3600
+        },
+        "breakerThreshold": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 20
+        },
+        "password": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "pollInterval": {
+      "type": "integer",
+      "minimum": 60,
+      "maximum": 3600
+    },
+    "pollJitter": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 50
+    },
+    "staleAfter": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 60
+        },
+        {
+          "type": "string",
+          "pattern": "^([0-9]+)?$"
+        }
+      ]
+    },
+    "exposeWanIp": {
+      "type": "boolean"
+    },
+    "logLevel": {
+      "enum": [
+        "DEBUG",
+        "INFO",
+        "WARNING",
+        "ERROR"
+      ]
+    },
+    "logFormat": {
+      "enum": [
+        "text",
+        "json"
+      ]
+    },
+    "history": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "retentionDays": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3650
+        },
+        "maxSizeMb": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 10240
+        }
+      },
+      "additionalProperties": false
+    },
+    "mqtt": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "host": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "tls": {
+          "type": "boolean"
+        },
+        "tlsInsecure": {
+          "type": "boolean"
+        },
+        "discoveryPrefix": {
+          "type": "string"
+        },
+        "deviceName": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "deviceLabel": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "perChannel": {
+          "enum": [
+            "legacy",
+            "all",
+            "none"
+          ]
+        },
+        "username": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "existingSecret": {
+      "type": "string"
+    },
+    "secretKeys": {
+      "type": "object",
+      "properties": {
+        "modemPassword": {
+          "type": "string"
+        },
+        "mqttUsername": {
+          "type": "string"
+        },
+        "mqttPassword": {
+          "type": "string"
+        }
       }
     },
-    "pollInterval": {"type": "integer", "minimum": 1, "maximum": 3600},
-    "pollJitter": {"type": "integer", "minimum": 0, "maximum": 50},
-    "exposeWanIp": {"type": "boolean"},
-    "logLevel": {"enum": ["DEBUG", "INFO", "WARNING", "ERROR"]},
-    "logFormat": {"enum": ["text", "json"]},
-    "history": {"type": "object", "properties": {"enabled": {"type": "boolean"}, "retentionDays": {"type": "integer", "minimum": 1, "maximum": 3650}, "maxSizeMb": {"type": "integer", "minimum": 16, "maximum": 10240}}},
-    "mqtt": {"type": "object", "properties": {"enabled": {"type": "boolean"}, "host": {"type": "string"}, "port": {"type": "integer"}, "tls": {"type": "boolean"}, "tlsInsecure": {"type": "boolean"}, "perChannel": {"enum": ["legacy", "all", "none"]}, "deviceName": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$"}, "deviceLabel": {"type": "string", "maxLength": 100}}},
-    "existingSecret": {"type": "string"},
-    "persistence": {"type": "object", "properties": {"enabled": {"type": "boolean"}}},
-    "service": {"type": "object", "properties": {"type": {"enum": ["ClusterIP", "NodePort", "LoadBalancer"]}, "port": {"type": "integer"}}}
+    "extraEnv": {
+      "type": "array"
+    },
+    "persistence": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "existingClaim": {
+          "type": "string"
+        },
+        "storageClass": {
+          "type": "string"
+        },
+        "accessModes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "size": {
+          "type": "string"
+        },
+        "keep": {
+          "type": "boolean"
+        },
+        "annotations": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false
+    },
+    "service": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "ClusterIP",
+            "NodePort",
+            "LoadBalancer"
+          ]
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "annotations": {
+          "type": "object"
+        }
+      }
+    },
+    "httpRoute": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "parentRefs": {
+          "type": "array"
+        },
+        "hostnames": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "annotations": {
+          "type": "object"
+        }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "className": {
+          "type": "string"
+        },
+        "annotations": {
+          "type": "object"
+        },
+        "hosts": {
+          "type": "array"
+        },
+        "tls": {
+          "type": "array"
+        }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "properties": {
+        "serviceMonitor": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "interval": {
+              "type": "string"
+            },
+            "scrapeTimeout": {
+              "type": "string"
+            },
+            "labels": {
+              "type": "object"
+            }
+          }
+        },
+        "vmServiceScrape": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "interval": {
+              "type": "string"
+            },
+            "scrapeTimeout": {
+              "type": "string"
+            },
+            "labels": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    },
+    "rules": {
+      "type": "object",
+      "properties": {
+        "prometheusRule": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "labels": {
+              "type": "object"
+            }
+          }
+        },
+        "vmRule": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "labels": {
+              "type": "object"
+            }
+          }
+        },
+        "extraGroups": {
+          "type": "array"
+        }
+      }
+    },
+    "grafanaDashboard": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "labels": {
+          "type": "object"
+        },
+        "annotations": {
+          "type": "object"
+        }
+      }
+    },
+    "serviceAccount": {
+      "type": "object",
+      "properties": {
+        "create": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "annotations": {
+          "type": "object"
+        }
+      }
+    },
+    "podAnnotations": {
+      "type": "object"
+    },
+    "podLabels": {
+      "type": "object"
+    },
+    "podSecurityContext": {
+      "type": "object"
+    },
+    "securityContext": {
+      "type": "object"
+    },
+    "resources": {
+      "type": "object"
+    },
+    "livenessProbe": {
+      "type": "object"
+    },
+    "readinessProbe": {
+      "type": "object"
+    },
+    "startupProbe": {
+      "type": "object"
+    },
+    "terminationGracePeriodSeconds": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "nodeSelector": {
+      "type": "object"
+    },
+    "tolerations": {
+      "type": "array"
+    },
+    "affinity": {
+      "type": "object"
+    },
+    "priorityClassName": {
+      "type": "string"
+    }
   }
 }
