@@ -57,6 +57,7 @@ class Config:
     mqtt_tls_insecure: bool = False
     mqtt_discovery_prefix: str = "homeassistant"
     device_name: str = "helix_modem"
+    mqtt_device_label: str = ""
     mqtt_per_channel: str = "legacy"
 
     @property
@@ -240,6 +241,7 @@ class Config:
             mqtt_tls_insecure=tls_insecure,
             mqtt_discovery_prefix=get("MQTT_DISCOVERY_PREFIX", "homeassistant").strip("/"),
             device_name=device,
+            mqtt_device_label=get("MQTT_DEVICE_LABEL").strip()[:100],
             mqtt_per_channel=get_enum("MQTT_PER_CHANNEL", "legacy", ("legacy", "all", "none")),
         )
         if errors:

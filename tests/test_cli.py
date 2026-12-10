@@ -25,6 +25,8 @@ def test_once_html_real_fixture(capsys):
     assert main(["once", "--html", "tests/fixtures/real/prod_24.2_PD.html"], {}) == 0
     d = json.loads(capsys.readouterr().out)
     assert d["summary"]["ds_total"] == 18 and d["modem"]["model"] == "CGM4331COM"
+    assert (d["modem"]["vendor"], d["modem"]["product_type"]) == ("Technicolor", "XB7")
+    assert d["modem"]["firmware"] == "Prod_24.2_PD"
 
 
 def test_once_html_unparseable(capsys, tmp_path):

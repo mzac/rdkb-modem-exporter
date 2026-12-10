@@ -70,6 +70,8 @@ _INFO_ALIASES = {
     "model": ("model",),
     "firmware": ("download version", "software version", "firmware version"),
     "hardware": ("hw version", "hardware version"),
+    "vendor": ("vendor", "manufacturer"),
+    "product_type": ("product type",),
 }
 
 _INTERNET_UP = {"active", "connected", "online"}
@@ -236,6 +238,8 @@ def _parse_info(soup, expose_wan_ip: bool) -> ModemInfo:
         model=_lookup(rows, "model"),
         firmware=_firmware(_lookup(rows, "firmware")),
         hardware_version=_lookup(rows, "hardware"),
+        vendor=_lookup(rows, "vendor"),
+        product_type=_lookup(rows, "product_type"),
     )
 
 

@@ -31,7 +31,10 @@ ALWAYS = {
     "rdkb_modem_db_write_errors": ("counter", set()),
 }
 STALE_GATED = {
-    "rdkb_modem_info": ("gauge", {"model", "firmware", "hardware_version"}),
+    "rdkb_modem_info": (
+        "gauge",
+        {"vendor", "model", "product_type", "firmware", "hardware_version"},
+    ),
     "rdkb_modem_internet_up": ("gauge", set()),
     "rdkb_modem_uptime_seconds": ("gauge", set()),
     "rdkb_modem_downstream_channels": ("gauge", set()),

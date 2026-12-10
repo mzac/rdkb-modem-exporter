@@ -154,9 +154,18 @@ class ModemCollector:
         g = _g(
             "info",
             "Modem identification read from the status page.",
-            ["model", "firmware", "hardware_version"],
+            ["vendor", "model", "product_type", "firmware", "hardware_version"],
         )
-        g.add_metric([info.model or "", info.firmware or "", info.hardware_version or ""], 1)
+        g.add_metric(
+            [
+                info.vendor or "",
+                info.model or "",
+                info.product_type or "",
+                info.firmware or "",
+                info.hardware_version or "",
+            ],
+            1,
+        )
         yield g
         if info.internet_up is not None:
             g = _g("internet_up", "1 if the modem reports its Internet connection as active.")

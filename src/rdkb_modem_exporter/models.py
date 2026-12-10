@@ -48,6 +48,8 @@ class ModemInfo:
     model: str | None = None
     firmware: str | None = None
     hardware_version: str | None = None
+    vendor: str | None = None
+    product_type: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
