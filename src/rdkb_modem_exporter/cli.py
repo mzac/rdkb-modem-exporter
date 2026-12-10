@@ -1,0 +1,160 @@
+"""Command line: serve (default) | once | capture | healthcheck | version."""
+
+from __future__ import annotations
+
+import argparse
+import getpass
+import json
+import logging
+import os
+import sys
+import time
+import urllib.request
+from collections.abc import Mapping, Sequence
+
+from rdkb_modem_exporter import __version__, api
+from rdkb_modem_exporter.client import ModemClient, ModemError
+from rdkb_modem_exporter.config import Config, ConfigError
+from rdkb_modem_exporter.logging_setup import setup_logging
+from rdkb_modem_exporter.models import ModemInfo, Snapshot
+from rdkb_modem_exporter.parser import ParseError, parse_network_setup
+from rdkb_modem_exporter.sanitize import SanitizeAbort, sanitize_html
+
+log = logging.getLogger(__name__)
+
+
+def _parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="rdkb-modem-exporter",
+        description="Videotron Helix (XB7) modem stats: web UI, Prometheus metrics, MQTT. "
+        "Configuration is by environment variables only (no passwords on the command line).",
+    )
+    sub = p.add_subparsers(dest="command")
+    sub.add_parser("serve", help="run the poller, web UI, metrics and MQTT (default)")
+    once = sub.add_parser("once", help="one poll, print the current JSON, exit")
+    once.add_argument("--pretty", action="store_true", help="indent the JSON")
+    once.add_argument("--html", metavar="FILE", help="parse a saved page offline (no modem access)")
+    cap = sub.add_parser("capture", help="save a sanitized copy of the stats page")
+    cap.add_argument("--out", required=True, metavar="FILE")
+    cap.add_argument("--raw", action="store_true", help="do not sanitize (never commit the file)")
+    sub.add_parser("healthcheck", help="GET /healthz of the local server (Docker HEALTHCHECK)")
+    sub.add_parser("version", help="print the version")
+    return p
+
+
+def _config(environ: Mapping[str, str], *, require_password: bool) -> Config | None:
+    try:
+        return Config.from_env(environ, require_password=require_password)
+    except ConfigError as e:
+        for line in e.errors:
+            print(f"config error: {line}", file=sys.stderr)
+        return None
+
+
+def _dump(obj, pretty: bool) -> None:
+    print(json.dumps(obj, indent=2 if pretty else None, sort_keys=False))
+
+
+def cmd_once(args, environ: Mapping[str, str]) -> int:
+    cfg = _config(environ, require_password=not args.html)
+    if cfg is None:
+        return 2
+    setup_logging(cfg.log_level, cfg.log_format, stream=sys.stderr)
+    if args.html:
+        try:
+            with open(args.html, encoding="utf-8", errors="replace") as fh:
+                html = fh.read()
+            res = parse_network_setup(html, cfg.expose_wan_ip)
+        except (OSError, ParseError) as e:
+            _dump({"ok": False, "reason": "parse_error", "detail": str(e)[:200]}, args.pretty)
+            return 1
+    else:
+        client = ModemClient(cfg)
+        try:
+            html, _ = client.fetch_stats_html()
+            res = parse_network_setup(html, cfg.expose_wan_ip)
+        except ModemError as e:
+            _dump({"ok": False, "reason": e.reason, "detail": e.detail}, args.pretty)
+            return 1
+        except ParseError as e:
+            _dump({"ok": False, "reason": "parse_error", "detail": str(e)[:200]}, args.pretty)
+            return 1
+        finally:
+            client.logout()
+            client.close()
+    now = time.time()
+    snap = Snapshot(now, res.info or ModemInfo(), res.downstream, res.upstream, res.warnings)
+    _dump(api.build_current(snap, now, cfg.stale_after), args.pretty)
+    return 0
+
+
+def _password_for_capture(cfg_env: dict[str, str]) -> dict[str, str]:
+    if not cfg_env.get("MODEM_PASSWORD") and not cfg_env.get("MODEM_PASSWORD_FILE"):
+        if sys.stdin.isatty():
+            cfg_env["MODEM_PASSWORD"] = getpass.getpass("Modem password: ")
+    return cfg_env
+
+
+def cmd_capture(args, environ: Mapping[str, str]) -> int:
+    env = _password_for_capture(dict(environ))
+    cfg = _config(env, require_password=True)
+    if cfg is None:
+        return 2
+    setup_logging(cfg.log_level, cfg.log_format, stream=sys.stderr)
+    client = ModemClient(cfg)
+    try:
+        html, _ = client.fetch_stats_html()
+    except ModemError as e:
+        print(f"capture failed: {e.reason}: {e.detail}", file=sys.stderr)
+        return 1
+    finally:
+        client.logout()
+        client.close()
+    if args.raw:
+        print("WARNING: --raw: the file is NOT sanitized, never commit it", file=sys.stderr)
+        out, report = html, []
+    else:
+        try:
+            out, report = sanitize_html(html, [cfg.modem_password, cfg.mqtt_password])
+        except SanitizeAbort as e:
+            print(f"capture aborted, nothing written: {e}", file=sys.stderr)
+            return 1
+    with open(args.out, "w", encoding="utf-8") as fh:
+        fh.write(out)
+    for line in report:
+        print(line)
+    print(f"wrote {args.out} ({len(out)} bytes)")
+    return 0
+
+
+def cmd_healthcheck(environ: Mapping[str, str]) -> int:
+    port = environ.get("LISTEN_PORT", "8080")
+    try:
+        with urllib.request.urlopen(  # noqa: S310 - fixed http://127.0.0.1 URL
+            f"http://127.0.0.1:{int(port)}/healthz", timeout=4
+        ) as r:
+            return 0 if r.status == 200 else 1
+    except Exception:  # noqa: BLE001
+        return 1
+
+
+def main(argv: Sequence[str] | None = None, environ: Mapping[str, str] | None = None) -> int:
+    environ = os.environ if environ is None else environ
+    args = _parser().parse_args(argv)
+    cmd = args.command or "serve"
+    if cmd == "version":
+        print(__version__)
+        return 0
+    if cmd == "healthcheck":
+        return cmd_healthcheck(environ)
+    if cmd == "once":
+        return cmd_once(args, environ)
+    if cmd == "capture":
+        return cmd_capture(args, environ)
+    from rdkb_modem_exporter.app import run_serve
+
+    return run_serve(environ)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

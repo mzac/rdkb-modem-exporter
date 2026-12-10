@@ -1,0 +1,531 @@
+"""SQLite history: one writer (the poller thread), read-only connections per HTTP request."""
+
+from __future__ import annotations
+
+import logging
+import math
+import sqlite3
+import time
+from pathlib import Path
+
+from rdkb_modem_exporter.models import PollResult
+
+log = logging.getLogger(__name__)
+
+SCHEMA_VERSION = 1
+DAY = 86400
+_SCHEMA = """
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE poll (
+  ts INTEGER PRIMARY KEY, ok INTEGER NOT NULL, reason TEXT NOT NULL DEFAULT '',
+  duration_ms INTEGER NOT NULL, internet_up INTEGER, uptime_s INTEGER,
+  ds_total INTEGER, ds_locked INTEGER, us_total INTEGER, us_locked INTEGER,
+  d_corrected INTEGER, d_uncorrectable INTEGER, d_unerrored INTEGER
+);
+CREATE TABLE ds_sample (
+  ts INTEGER NOT NULL, channel INTEGER NOT NULL,
+  locked INTEGER, freq_hz INTEGER, snr_db REAL, power_dbmv REAL, modulation TEXT,
+  unerrored INTEGER, corrected INTEGER, uncorrectable INTEGER,
+  d_unerrored INTEGER, d_corrected INTEGER, d_uncorrectable INTEGER,
+  PRIMARY KEY (ts, channel)
+) WITHOUT ROWID;
+CREATE TABLE us_sample (
+  ts INTEGER NOT NULL, channel INTEGER NOT NULL,
+  locked INTEGER, freq_hz INTEGER, symbol_rate INTEGER, power_dbmv REAL,
+  modulation TEXT, channel_type TEXT,
+  PRIMARY KEY (ts, channel)
+) WITHOUT ROWID;
+CREATE TABLE event (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts INTEGER NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL
+);
+CREATE INDEX event_ts ON event(ts);
+"""
+_DATA_TABLES = ("poll", "ds_sample", "us_sample", "event")
+
+
+class StorageError(Exception):
+    pass
+
+
+def _b(v):
+    return None if v is None else int(bool(v))
+
+
+class Storage:
+    def __init__(
+        self,
+        data_dir: str | Path,
+        *,
+        retention_days: int = 30,
+        db_max_mb: float = 256,
+        poll_interval: int = 120,
+        clock=time.time,
+    ):
+        self.dir = Path(data_dir)
+        self.path = self.dir / "modem.db"
+        self.retention_days = retention_days
+        self.max_bytes = int(db_max_mb * 1024 * 1024)
+        self.poll_interval = poll_interval
+        self.clock = clock
+        self.write_errors = 0
+        self._err_seen: dict[str, float] = {}
+        self._con: sqlite3.Connection | None = None
+        self._prev_counters: dict[int, tuple[int, int | None, int | None, int | None]] = {}
+        self._prev: dict = {"failing": False}
+        self._last_maintain = 0.0
+
+    # -- open / schema -----------------------------------------------------------------
+    def open(self) -> None:
+        try:
+            self.dir.mkdir(parents=True, exist_ok=True)
+            probe = self.dir / ".write-test"
+            probe.write_text("x")
+            probe.unlink()
+        except OSError as e:
+            raise StorageError(f"data directory {self.dir} is not writable: {e}") from e
+        if self.path.exists() and not self._healthy():
+            self._move_corrupt()
+        new = not self.path.exists()
+        con = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
+        if new:
+            con.execute("PRAGMA auto_vacuum=INCREMENTAL")
+        con.execute("PRAGMA journal_mode=WAL")
+        con.execute("PRAGMA synchronous=NORMAL")
+        con.execute("PRAGMA temp_store=MEMORY")
+        con.execute("PRAGMA busy_timeout=5000")
+        have = con.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='meta'"
+        ).fetchone()
+        if not have:
+            con.executescript(_SCHEMA)
+            con.execute("INSERT INTO meta VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
+        self._con = con
+        self._load_prev()
+
+    def _healthy(self) -> bool:
+        try:
+            con = sqlite3.connect(self.path)
+            try:
+                if con.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                    return False
+                row = con.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+                return row is not None and int(row[0]) <= SCHEMA_VERSION
+            finally:
+                con.close()
+        except (sqlite3.Error, ValueError, TypeError):
+            return False
+
+    def _move_corrupt(self) -> None:
+        for old in self.dir.glob("modem.db.corrupt-*"):
+            old.unlink(missing_ok=True)
+        dest = self.dir / f"modem.db.corrupt-{int(self.clock())}"
+        log.error("history database is corrupt or newer than this version: moved to %s", dest)
+        self.path.rename(dest)
+        for suffix in ("-wal", "-shm"):
+            Path(str(self.path) + suffix).unlink(missing_ok=True)
+
+    def close(self) -> None:
+        if self._con is not None:
+            try:
+                self._con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            except sqlite3.Error:
+                pass
+            self._con.close()
+            self._con = None
+
+    def _load_prev(self) -> None:
+        con = self._con
+        row = con.execute(
+            "SELECT ts, uptime_s, internet_up, ds_locked, us_locked FROM poll "
+            "WHERE ok=1 ORDER BY ts DESC LIMIT 1"
+        ).fetchone()
+        if not row:
+            return
+        ts = row[0]
+        self._prev.update(
+            ts=ts,
+            uptime_s=row[1],
+            internet_up=None if row[2] is None else bool(row[2]),
+            ds_locked=row[3],
+            us_locked=row[4],
+            ds_ids={r[0] for r in con.execute("SELECT channel FROM ds_sample WHERE ts=?", (ts,))},
+            us_ids={r[0] for r in con.execute("SELECT channel FROM us_sample WHERE ts=?", (ts,))},
+        )
+        for ch, u, c, x in con.execute(
+            "SELECT channel, unerrored, corrected, uncorrectable FROM ds_sample WHERE ts=?", (ts,)
+        ):
+            self._prev_counters[ch] = (ts, u, c, x)
+
+    # -- writing -----------------------------------------------------------------------
+    def _log_write_error(self, msg: str) -> None:
+        self.write_errors += 1
+        now = self.clock()
+        if now - self._err_seen.get(msg, 0) > 3600:
+            self._err_seen[msg] = now
+            log.error("history write failed: %s", msg)
+
+    def add_event(self, kind: str, detail: str, ts: float | None = None) -> None:
+        if self._con is None:
+            return
+        try:
+            self._con.execute(
+                "INSERT INTO event (ts, kind, detail) VALUES (?,?,?)",
+                (int(ts if ts is not None else self.clock()), kind, detail[:300]),
+            )
+        except sqlite3.Error as e:
+            self._log_write_error(str(e))
+
+    def record(self, result: PollResult) -> list[tuple[str, str]]:
+        """Store one poll (good or bad); returns the events it produced. Never raises."""
+        events: list[tuple[str, str]] = []
+        try:
+            events = self._record(result)
+        except sqlite3.Error as e:
+            self._log_write_error(str(e))
+        return events
+
+    def _record(self, result: PollResult) -> list[tuple[str, str]]:
+        con = self._con
+        if con is None:
+            return []
+        ts = int(result.ts)
+        events: list[tuple[str, str]] = []
+        prev = self._prev
+        if not result.ok or result.snapshot is None:
+            if not prev.get("failing"):
+                events.append(("scrape_failing", result.reason))
+            prev["failing"] = True
+            con.execute(
+                "INSERT OR REPLACE INTO poll (ts, ok, reason, duration_ms) VALUES (?,0,?,?)",
+                (ts, result.reason, int(result.duration_s * 1000)),
+            )
+            self._write_events(ts, events)
+            return events
+
+        snap = result.snapshot
+        if prev.get("failing"):
+            events.append(("scrape_recovered", ""))
+        prev["failing"] = False
+        info = snap.info
+        ds, us = snap.downstream, snap.upstream
+        ds_locked = sum(1 for c in ds if c.locked is True)
+        us_locked = sum(1 for c in us if c.locked is True)
+
+        # deltas
+        window = 3 * self.poll_interval
+        reset = False
+        rows = []
+        sums = {"c": None, "x": None, "u": None}
+        for c in ds:
+            d = (None, None, None)
+            p = self._prev_counters.get(c.channel_id)
+            cur = (c.unerrored, c.corrected, c.uncorrectable)
+            if p and ts - p[0] <= window and None not in cur and None not in p[1:]:
+                if all(n >= o for n, o in zip(cur, p[1:], strict=True)):
+                    d = tuple(n - o for n, o in zip(cur, p[1:], strict=True))
+                else:
+                    reset = True
+            if d[0] is not None:
+                for k, v in zip(("u", "c", "x"), d, strict=True):
+                    sums[k] = (sums[k] or 0) + v
+            rows.append(
+                (
+                    ts, c.channel_id, _b(c.locked), c.frequency_hz, c.snr_db, c.power_dbmv,
+                    c.modulation, c.unerrored, c.corrected, c.uncorrectable, d[0], d[1], d[2],
+                )
+            )  # fmt: skip
+        if reset:
+            events.append(("counters_reset", "modem counters went down"))
+
+        # other events
+        up = info.uptime_seconds
+        if up is not None and prev.get("uptime_s") is not None and up < prev["uptime_s"] - 60:
+            events.append(("modem_reboot", f"uptime {prev['uptime_s']} -> {up} s"))
+        if info.internet_up is not None and prev.get("internet_up") is not None:
+            if info.internet_up != prev["internet_up"]:
+                events.append(("internet_up" if info.internet_up else "internet_down", ""))
+        if prev.get("ds_locked") is not None and prev["ds_locked"] != ds_locked:
+            events.append(("ds_locked_changed", f"{prev['ds_locked']} -> {ds_locked}"))
+        if prev.get("us_locked") is not None and prev["us_locked"] != us_locked:
+            events.append(("us_locked_changed", f"{prev['us_locked']} -> {us_locked}"))
+        ds_ids = {c.channel_id for c in ds}
+        us_ids = {c.channel_id for c in us}
+        for label, new, old in (
+            ("downstream", ds_ids, prev.get("ds_ids")),
+            ("upstream", us_ids, prev.get("us_ids")),
+        ):
+            if old is not None and new != old:
+                events.append(
+                    (
+                        "channels_changed",
+                        f"{label} added {sorted(new - old)} removed {sorted(old - new)}",
+                    )
+                )
+        wan = info.wan_ipv4
+        if wan and prev.get("wan") and wan != prev["wan"]:
+            events.append(("wan_ip_changed", f"{prev['wan']} -> {wan}"))
+
+        con.execute("BEGIN")
+        try:
+            con.execute(
+                "INSERT OR REPLACE INTO poll VALUES (?,1,'',?,?,?,?,?,?,?,?,?,?)",
+                (
+                    ts, int(result.duration_s * 1000), _b(info.internet_up), up,
+                    len(ds), ds_locked, len(us), us_locked, sums["c"], sums["x"], sums["u"],
+                ),
+            )  # fmt: skip
+            con.executemany(
+                "INSERT OR REPLACE INTO ds_sample VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", rows
+            )
+            con.executemany(
+                "INSERT OR REPLACE INTO us_sample VALUES (?,?,?,?,?,?,?,?)",
+                [
+                    (
+                        ts, c.channel_id, _b(c.locked), c.frequency_hz, c.symbol_rate,
+                        c.power_dbmv, c.modulation, c.channel_type,
+                    )
+                    for c in us
+                ],
+            )  # fmt: skip
+            self._write_events(ts, events)
+            con.execute("COMMIT")
+        except sqlite3.Error:
+            con.execute("ROLLBACK")
+            raise
+
+        self._prev_counters = {
+            c.channel_id: (ts, c.unerrored, c.corrected, c.uncorrectable) for c in ds
+        }
+        prev.update(
+            ts=ts,
+            uptime_s=up if up is not None else prev.get("uptime_s"),
+            internet_up=info.internet_up
+            if info.internet_up is not None
+            else prev.get("internet_up"),
+            ds_locked=ds_locked,
+            us_locked=us_locked,
+            ds_ids=ds_ids,
+            us_ids=us_ids,
+            wan=wan or prev.get("wan"),
+        )
+        return events
+
+    def _write_events(self, ts: int, events: list[tuple[str, str]]) -> None:
+        if events and self._con is not None:
+            self._con.executemany(
+                "INSERT INTO event (ts, kind, detail) VALUES (?,?,?)",
+                [(ts, k, d[:300]) for k, d in events],
+            )
+
+    # -- retention ---------------------------------------------------------------------
+    def _used_bytes(self) -> int:
+        con = self._con
+        pc = con.execute("PRAGMA page_count").fetchone()[0]
+        fl = con.execute("PRAGMA freelist_count").fetchone()[0]
+        ps = con.execute("PRAGMA page_size").fetchone()[0]
+        return (pc - fl) * ps
+
+    def maintain(self, force: bool = False) -> None:
+        now = self.clock()
+        if not force and now - self._last_maintain < 3600 and self._last_maintain:
+            return
+        self._last_maintain = now
+        if self._con is None:
+            return
+        try:
+            con = self._con
+            cutoff = int(now - self.retention_days * DAY)
+            for t in _DATA_TABLES:
+                con.execute(f"DELETE FROM {t} WHERE ts < ?", (cutoff,))  # noqa: S608
+            cut_short = False
+            limit = self.max_bytes * 0.9
+            while self._used_bytes() > limit:
+                lo, hi = con.execute("SELECT MIN(ts), MAX(ts) FROM poll").fetchone()
+                if lo is None or hi - lo <= DAY:
+                    break
+                for t in _DATA_TABLES:
+                    con.execute(f"DELETE FROM {t} WHERE ts < ?", (lo + DAY,))  # noqa: S608
+                cut_short = True
+            if cut_short:
+                log.warning("history retention cut short by the size cap (DB_MAX_MB)")
+            con.execute("PRAGMA incremental_vacuum")
+            con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except sqlite3.Error as e:
+            self._log_write_error(str(e))
+
+    # -- reading (own read-only connection per call: safe from any thread) ---------------
+    def _ro(self) -> sqlite3.Connection:
+        con = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=5)
+        con.execute("PRAGMA busy_timeout=5000")
+        return con
+
+    def _query(self, sql: str, args=()):
+        con = self._ro()
+        try:
+            return con.execute(sql, args).fetchall()
+        finally:
+            con.close()
+
+    def db_info(self) -> dict:
+        try:
+            size = self.path.stat().st_size
+            wal = Path(str(self.path) + "-wal")
+            if wal.exists():
+                size += wal.stat().st_size
+            row = self._query("SELECT MIN(ts) FROM poll")
+            return {"size_bytes": size, "oldest_ts": row[0][0] if row else None}
+        except (OSError, sqlite3.Error):
+            return {"size_bytes": None, "oldest_ts": None}
+
+    def window_totals(self, now: float) -> dict:
+        """Sum of the per-poll codeword deltas over the last 1 h and 24 h."""
+        out = {}
+        for name, secs in (("1h", 3600), ("24h", DAY)):
+            r = self._query(
+                "SELECT SUM(d_corrected), SUM(d_uncorrectable), SUM(d_unerrored) "
+                "FROM poll WHERE ts >= ? AND ok=1",
+                (int(now - secs),),
+            )[0]
+            out[name] = {"corrected": r[0], "uncorrectable": r[1], "unerrored": r[2]}
+        return out
+
+    def channel_deltas(self, now: float) -> dict[int, dict]:
+        out: dict[int, dict] = {}
+        for name, secs in (("d1h", 3600), ("d24h", DAY)):
+            for ch, c, x in self._query(
+                "SELECT channel, SUM(d_corrected), SUM(d_uncorrectable) FROM ds_sample "
+                "WHERE ts >= ? GROUP BY channel",
+                (int(now - secs),),
+            ):
+                out.setdefault(ch, {})[name] = {"corrected": c, "uncorrectable": x}
+        return out
+
+    def failed_polls(self, now: float, secs: int = DAY) -> int:
+        return self._query("SELECT COUNT(*) FROM poll WHERE ok=0 AND ts >= ?", (int(now - secs),))[
+            0
+        ][0]
+
+    def events(self, limit: int = 100) -> list[dict]:
+        rows = self._query(
+            "SELECT ts, kind, detail FROM event ORDER BY ts DESC, id DESC LIMIT ?", (limit,)
+        )
+        return [{"ts": t, "kind": k, "detail": d} for t, k, d in rows]
+
+    def step_for(self, start: float, end: float, max_points: int = 600) -> int:
+        return max(self.poll_interval, math.ceil((end - start) / max_points))
+
+    def polls(self, start: float, end: float, max_points: int = 600) -> dict:
+        step = self.step_for(start, end, max_points)
+        rows = self._query(
+            "SELECT ts/?1*?1 AS b, MIN(ok), MAX(duration_ms), "
+            "MIN(CASE WHEN reason != '' THEN reason END) FROM poll "
+            "WHERE ts >= ?2 AND ts <= ?3 GROUP BY b ORDER BY b",
+            (step, int(start), int(end)),
+        )
+        return {
+            "t": [r[0] for r in rows],
+            "ok": [r[1] for r in rows],
+            "duration_s": [round(r[2] / 1000, 2) for r in rows],
+            "reason": [r[3] or "" for r in rows],
+            "step": step,
+        }
+
+    # metric -> (table, value expression, aggregate, unit, per-channel)
+    _CHANNEL_METRICS = {
+        "ds_snr": ("ds_sample", "snr_db", "AVG", "dB"),
+        "ds_power": ("ds_sample", "power_dbmv", "AVG", "dBmV"),
+        "us_power": ("us_sample", "power_dbmv", "AVG", "dBmV"),
+        "ds_corrected_rate": ("ds_sample", "d_corrected", "SUM", "codewords/min"),
+        "ds_uncorrectable_rate": ("ds_sample", "d_uncorrectable", "SUM", "codewords/min"),
+    }
+    METRICS = (
+        *_CHANNEL_METRICS,
+        "errors_rate",
+        "locked",
+        "summary_snr",
+        "summary_ds_power",
+        "summary_us_power",
+    )
+
+    def history(self, metric: str, start: float, end: float, max_points: int = 600) -> dict:
+        if metric not in self.METRICS:
+            raise ValueError(f"unknown metric {metric!r}")
+        step = self.step_for(start, end, max_points)
+        s, e = int(start), int(end)
+        buckets: dict[int, dict[str, float | None]] = {}
+        labels: dict[str, str] = {}
+        unit = ""
+
+        def put(bucket, key, val):
+            buckets.setdefault(bucket, {})[key] = None if val is None else round(val, 3)
+
+        if metric in self._CHANNEL_METRICS:
+            table, col, agg, unit = self._CHANNEL_METRICS[metric]
+            rate = agg == "SUM"
+            rows = self._query(
+                f"SELECT ts/?1*?1 AS b, channel, {agg}({col}), MAX(freq_hz) FROM {table} "  # noqa: S608
+                "WHERE ts >= ?2 AND ts <= ?3 GROUP BY b, channel ORDER BY b",
+                (step, s, e),
+            )
+            for b, ch, v, f in rows:
+                key = str(ch)
+                if v is not None and rate:
+                    v = v * 60 / step
+                put(b, key, v)
+                if f and key not in labels:
+                    labels[key] = f"Ch {ch} ({f / 1e6:g} MHz)"
+                labels.setdefault(key, f"Ch {ch}")
+        elif metric == "errors_rate":
+            unit = "codewords/min"
+            labels = {"corrected": "Corrected", "uncorrectable": "Uncorrectable"}
+            for b, c, x in self._query(
+                "SELECT ts/?1*?1 AS b, SUM(d_corrected), SUM(d_uncorrectable) FROM poll "
+                "WHERE ts >= ?2 AND ts <= ?3 AND ok=1 GROUP BY b ORDER BY b",
+                (step, s, e),
+            ):
+                put(b, "corrected", None if c is None else c * 60 / step)
+                put(b, "uncorrectable", None if x is None else x * 60 / step)
+        elif metric == "locked":
+            unit = "channels"
+            labels = {"ds_locked": "Downstream locked", "us_locked": "Upstream locked"}
+            for b, d, u in self._query(
+                "SELECT ts/?1*?1 AS b, MIN(ds_locked), MIN(us_locked) FROM poll "
+                "WHERE ts >= ?2 AND ts <= ?3 AND ok=1 GROUP BY b ORDER BY b",
+                (step, s, e),
+            ):
+                put(b, "ds_locked", d)
+                put(b, "us_locked", u)
+        else:  # summary_*
+            table, col, unit = {
+                "summary_snr": ("ds_sample", "snr_db", "dB"),
+                "summary_ds_power": ("ds_sample", "power_dbmv", "dBmV"),
+                "summary_us_power": ("us_sample", "power_dbmv", "dBmV"),
+            }[metric]
+            labels = {"min": "Min", "avg": "Average", "max": "Max"}
+            for b, lo, av, hi in self._query(
+                f"SELECT ts/?1*?1 AS b, MIN({col}), AVG({col}), MAX({col}) FROM {table} "  # noqa: S608
+                "WHERE ts >= ?2 AND ts <= ?3 AND locked IS NOT 0 GROUP BY b ORDER BY b",
+                (step, s, e),
+            ):
+                put(b, "min", lo)
+                put(b, "avg", av)
+                put(b, "max", hi)
+
+        t = sorted(buckets)
+        if metric in self._CHANNEL_METRICS:
+            keys = sorted(labels, key=int)
+        else:
+            keys = list(labels)
+        series = [
+            {"key": k, "label": labels[k], "values": [buckets[b].get(k) for b in t]} for k in keys
+        ]
+        return {
+            "metric": metric,
+            "unit": unit,
+            "start": s,
+            "end": e,
+            "step": step,
+            "t": t,
+            "series": series,
+        }
