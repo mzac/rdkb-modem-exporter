@@ -10,7 +10,14 @@ from rdkb_modem_exporter.models import (
     Snapshot,
     UpstreamChannel,
 )
-from rdkb_modem_exporter.storage import DAY, Storage, StorageError
+from rdkb_modem_exporter.storage import (
+    DAY,
+    DELTA_MAX_GAP,
+    WRAP32,
+    Storage,
+    StorageError,
+    counter_delta,
+)
 
 POLL = 120
 
@@ -92,13 +99,60 @@ def test_counter_reset_gives_null_and_one_event(store):
     assert r == [(None,), (None,)]
 
 
-def test_gap_longer_than_three_intervals_gives_null(store):
+def test_delta_kept_across_a_backoff_gap(store):
     t = 3_000_000
+    store.record(poll(t, counters={1: (1, 0, 10)}, chans=(1,), uptime=5000))
+    store.record(poll(t + 900, counters={1: (5, 2, 20)}, chans=(1,), uptime=5900))
+    r = store._query("SELECT d_corrected, d_uncorrectable FROM ds_sample WHERE ts=?", (t + 900,))
+    assert r == [(4, 2)]  # the errors of the incident are kept (P2-5)
+
+
+def test_gap_longer_than_two_hours_gives_null(store):
+    t = 3_100_000
     store.record(poll(t, counters={1: (1, 0, 10)}, chans=(1,)))
-    store.record(poll(t + 4 * POLL, counters={1: (5, 0, 20)}, chans=(1,)))
-    assert store._query("SELECT d_corrected FROM ds_sample WHERE ts=?", (t + 4 * POLL,)) == [
-        (None,)
-    ]
+    later = t + DELTA_MAX_GAP + 1
+    store.record(poll(later, counters={1: (5, 0, 20)}, chans=(1,), uptime=1000 + 7300))
+    assert store._query("SELECT d_corrected FROM ds_sample WHERE ts=?", (later,)) == [(None,)]
+
+
+def test_32bit_wrap_is_a_delta_not_a_reset(store):
+    t = 3_200_000
+    old_u = WRAP32 - 1_000
+    store.record(poll(t, counters={1: (7, 1, old_u)}, chans=(1,), uptime=90_000))
+    ev = store.record(poll(t + POLL, counters={1: (9, 1, 4_000)}, chans=(1,), uptime=90_120))
+    assert "counters_reset" not in kinds(ev)
+    r = store._query(
+        "SELECT d_unerrored, d_corrected, d_uncorrectable FROM ds_sample WHERE ts=?", (t + POLL,)
+    )
+    assert r == [(5_000, 2, 0)]  # wrapped unerrored + the other two kept
+    p = store._query("SELECT d_unerrored, d_corrected FROM poll WHERE ts=?", (t + POLL,))
+    assert p == [(5_000, 2)]
+
+
+def test_counters_down_after_reboot_is_a_reset(store):
+    t = 3_300_000
+    store.record(poll(t, counters={1: (7, 1, WRAP32 - 1_000)}, chans=(1,), uptime=90_000))
+    ev = store.record(poll(t + POLL, counters={1: (0, 0, 4_000)}, chans=(1,), uptime=100))
+    assert "counters_reset" in kinds(ev) and "modem_reboot" in kinds(ev)
+    r = store._query("SELECT d_unerrored FROM ds_sample WHERE ts=?", (t + POLL,))
+    assert r == [(None,)]
+
+
+def test_counters_down_with_unknown_uptime_is_a_reset(store):
+    t = 3_400_000
+    store.record(poll(t, counters={1: (7, 1, WRAP32 - 1_000)}, chans=(1,), uptime=None))
+    ev = store.record(poll(t + POLL, counters={1: (7, 1, 4_000)}, chans=(1,), uptime=None))
+    assert "counters_reset" in kinds(ev)
+
+
+@pytest.mark.parametrize(
+    "new,old,same,want",
+    [(10, 5, True, (5, False)), (5, 10, True, (None, True)),
+     (100, WRAP32 - 100, True, (200, False)), (100, WRAP32 - 100, False, (None, True)),
+     (WRAP32 // 2 + 1, WRAP32 - 100, True, (None, True))],
+)  # fmt: skip
+def test_counter_delta(new, old, same, want):
+    assert counter_delta(new, old, same) == want
 
 
 def test_events(store):

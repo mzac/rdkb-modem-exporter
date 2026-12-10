@@ -14,6 +14,9 @@ log = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 1
 DAY = 86400
+WRAP32 = 1 << 32
+# deltas are kept across a gap (backoff, outage) as long as the modem did not reboot
+DELTA_MAX_GAP = 2 * 3600
 _SCHEMA = """
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE poll (
@@ -42,6 +45,16 @@ CREATE TABLE event (
 CREATE INDEX event_ts ON event(ts);
 """
 _DATA_TABLES = ("poll", "ds_sample", "us_sample", "event")
+
+
+def counter_delta(new: int, old: int, same_boot: bool) -> tuple[int | None, bool]:
+    """(delta, is_reset). The modem's codeword counters are 32-bit and wrap about daily on
+    a busy channel: a wrap within the same boot is a delta, not a reset."""
+    if new >= old:
+        return new - old, False
+    if same_boot and WRAP32 // 2 <= old < WRAP32 and new < WRAP32 // 2:
+        return new + WRAP32 - old, False
+    return None, True
 
 
 class StorageError(Exception):
@@ -212,22 +225,26 @@ class Storage:
         ds_locked = sum(1 for c in ds if c.locked is True)
         us_locked = sum(1 for c in us if c.locked is True)
 
-        # deltas
-        window = 3 * self.poll_interval
+        # deltas: per counter, across gaps up to DELTA_MAX_GAP, 32-bit wraps accepted
+        up = info.uptime_seconds
+        prev_up = prev.get("uptime_s")
+        same_boot = up is not None and prev_up is not None and up >= prev_up - 60
         reset = False
         rows = []
         sums = {"c": None, "x": None, "u": None}
         for c in ds:
-            d = (None, None, None)
+            d: tuple[int | None, ...] = (None, None, None)
             p = self._prev_counters.get(c.channel_id)
             cur = (c.unerrored, c.corrected, c.uncorrectable)
-            if p and ts - p[0] <= window and None not in cur and None not in p[1:]:
-                if all(n >= o for n, o in zip(cur, p[1:], strict=True)):
-                    d = tuple(n - o for n, o in zip(cur, p[1:], strict=True))
-                else:
-                    reset = True
-            if d[0] is not None:
-                for k, v in zip(("u", "c", "x"), d, strict=True):
+            if p and ts - p[0] <= DELTA_MAX_GAP:
+                pairs = [
+                    (None, False) if n is None or o is None else counter_delta(n, o, same_boot)
+                    for n, o in zip(cur, p[1:], strict=True)
+                ]
+                d = tuple(v for v, _ in pairs)
+                reset |= any(r for _, r in pairs)
+            for k, v in zip(("u", "c", "x"), d, strict=True):
+                if v is not None:
                     sums[k] = (sums[k] or 0) + v
             rows.append(
                 (
@@ -239,7 +256,6 @@ class Storage:
             events.append(("counters_reset", "modem counters went down"))
 
         # other events
-        up = info.uptime_seconds
         if up is not None and prev.get("uptime_s") is not None and up < prev["uptime_s"] - 60:
             events.append(("modem_reboot", f"uptime {prev['uptime_s']} -> {up} s"))
         if info.internet_up is not None and prev.get("internet_up") is not None:
