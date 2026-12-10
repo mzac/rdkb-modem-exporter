@@ -2,7 +2,7 @@ existingSecret: my-modem-secret
 image:
   digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
 modem:
-  keepalive: true
+  loginMinInterval: 600
 persistence:
   enabled: true
   size: 2Gi

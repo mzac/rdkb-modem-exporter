@@ -15,11 +15,9 @@ modem:
   connectTimeout: 5
   requestGap: 1.0         # pause in s between two requests to the modem
   sessionMode: reuse      # reuse = keep one admin session; per_poll = login + logout every poll
-  loginMinInterval: 300   # at most one login per this many seconds (unless the session expired)
+  loginMinInterval: 300   # at most one login per this many seconds
   backoffMax: 900         # cap in s of the exponential poll backoff after failures
   breakerThreshold: 3     # consecutive failures that pause polling (circuit breaker)
-  keepalive: false        # one light GET between polls to keep the session alive
-  keepaliveInterval: 300  # idle seconds before a keep-alive GET
   password: ""            # ONLY for non-GitOps installs: the chart then creates a Secret from it. Prefer existingSecret
 pollInterval: 120         # seconds between polls, hard minimum 60 (clamped with a warning)
 pollJitter: 10            # +/- percent random jitter on every poll delay

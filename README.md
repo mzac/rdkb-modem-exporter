@@ -54,8 +54,6 @@ to the modem and does so conservatively:
   quickly: repeated bad logins can lock the account.
 * Timeouts: 5 s to connect, 30 s to read (the page takes about 4.5 s on the tested gateway).
 * On shutdown the session is logged out.
-* `MODEM_KEEPALIVE=true` sends one light request between polls so the session never idles out
-  (see the measured values in `docs/metrics.md`; off by default).
 
 `per_poll` mode logs in and out every poll. It frees the modem for your browser between polls but
 costs a login each time; use it only if you need to open the admin UI yourself.
@@ -77,8 +75,6 @@ All settings are environment variables. Only `MODEM_PASSWORD` (or `MODEM_PASSWOR
 | `MODEM_LOGIN_MIN_INTERVAL` | `300` | Minimum seconds between logins |
 | `MODEM_BACKOFF_MAX` | `900` | Cap of the failure backoff |
 | `MODEM_BREAKER_THRESHOLD` | `3` | Consecutive failures before polling slows to the cap |
-| `MODEM_KEEPALIVE` | `false` | Keep the session alive between polls |
-| `MODEM_KEEPALIVE_INTERVAL` | `300` | Idle seconds before a keep-alive request |
 | `POLL_INTERVAL` | `120` | Seconds between polls (minimum 60) |
 | `POLL_JITTER` | `10` | Random +/- percent on each delay |
 | `STALE_AFTER` | `1800` | Seconds before the last snapshot stops being exported |
