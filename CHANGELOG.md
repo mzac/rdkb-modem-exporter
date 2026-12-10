@@ -2,7 +2,7 @@
 
 All notable changes. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [2.0.0] - unreleased
+## [2.0.0] - 2026-12-10
 
 Complete rewrite. The project is renamed from `helix_modem_stats` to **`rdkb-modem-exporter`**
 (the GitHub repository redirects). Upgrade steps: [docs/upgrading.md](docs/upgrading.md).
