@@ -75,6 +75,7 @@ class ModemClient:
         self.observer = observer
         self.last_login_attempt: float | None = None
         self._last_request_end: float | None = None
+        self._last_activity: float | None = None  # wall clock of the last finished request
         self.login_results = {"success": 0, "rejected": 0, "error": 0}
         self.base = cfg.modem_url
         self.session = session or requests.Session()
@@ -92,6 +93,19 @@ class ModemClient:
 
     def drop_session(self) -> None:
         self.session.cookies.clear()
+
+    def idle_for(self) -> float:
+        """Seconds since the last request to the modem finished."""
+        if self._last_activity is None:
+            return 0.0
+        return max(0.0, self._clock() - self._last_activity)
+
+    def keepalive(self) -> None:
+        """One cheap authenticated GET to keep the session from timing out (opt-in)."""
+        resp = self._request("GET", "/at_a_glance.jst", "keepalive")
+        if self._expired(resp):
+            self.drop_session()
+            self.last_login_attempt = None  # an expired session may be replaced at once
 
     def login_wait(self) -> float:
         """Seconds until a login may be made without an expired session being detected."""
@@ -130,6 +144,7 @@ class ModemClient:
             raise ModemUnreachable(_safe_exc(e, url)) from None
         finally:
             self._last_request_end = self._mono()
+            self._last_activity = self._clock()
             if self.observer is not None:
                 try:
                     self.observer(page, self._last_request_end - t0, timed_out)

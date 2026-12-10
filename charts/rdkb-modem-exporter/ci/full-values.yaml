@@ -1,0 +1,40 @@
+existingSecret: my-modem-secret
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+modem:
+  keepalive: true
+persistence:
+  enabled: true
+  size: 2Gi
+  storageClass: longhorn
+httpRoute:
+  enabled: true
+  parentRefs:
+    - {name: gw, namespace: gateway}
+  hostnames: [modem.example.net]
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - host: modem2.example.net
+      paths: [{path: /, pathType: Prefix}]
+  tls:
+    - secretName: modem-tls
+      hosts: [modem2.example.net]
+metrics:
+  serviceMonitor: {enabled: true, labels: {release: prom}}
+  vmServiceScrape: {enabled: true}
+rules:
+  prometheusRule: {enabled: true}
+  vmRule: {enabled: true}
+  extraGroups:
+    - name: extra
+      rules:
+        - alert: Extra
+          expr: vector(1)
+grafanaDashboard:
+  enabled: true
+mqtt:
+  enabled: true
+  host: mqtt.example.net
+  tls: true

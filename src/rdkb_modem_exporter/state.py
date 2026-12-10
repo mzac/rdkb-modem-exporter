@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from rdkb_modem_exporter.models import REASONS, PollResult, Snapshot
 
 REQUEST_BUCKETS = (0.5, 1, 2, 5, 10, 20, 30, 60, 120)
-PAGES = ("login", "stats", "logout")
+PAGES = ("login", "stats", "logout", "keepalive")
 
 
 @dataclass

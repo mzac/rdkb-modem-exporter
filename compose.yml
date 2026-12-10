@@ -1,40 +1,21 @@
 services:
-  helix-modem-stats:
-    build: .
-    container_name: helix-modem-stats
+  rdkb-modem-exporter:
+    image: ghcr.io/mzac/rdkb-modem-exporter:2
+    container_name: rdkb-modem-exporter
     restart: unless-stopped
-    environment:
-      # Modem settings
-      - MODEM_HOST=10.0.0.1
-      - MODEM_USERNAME=admin
-      - MODEM_PASSWORD=${MODEM_PASSWORD}  # Set in .env file
-      
-      # MQTT settings
-      - MQTT_HOST=homeassistant.local  # Or your HA IP
-      - MQTT_PORT=1883
-      - MQTT_USERNAME=${MQTT_USERNAME}  # Optional
-      - MQTT_PASSWORD=${MQTT_PASSWORD}  # Optional
-      
-      # Polling interval in seconds (default 5 minutes)
-      - POLL_INTERVAL=300
-      
-      # Device name (used in HA entity names)
-      - DEVICE_NAME=helix_modem
-    
-    # If your HA is on the same host, you might need host networking
-    # network_mode: host
-    
-    # Or use bridge networking with proper DNS
-    networks:
-      - default
-    
-    # Health check
-    healthcheck:
-      test: ["CMD", "python", "-c", "import requests; requests.get('http://10.0.0.1', timeout=5)"]
-      interval: 60s
-      timeout: 10s
-      retries: 3
+    env_file: .env          # copy .env.example to .env and set MODEM_PASSWORD (never commit .env)
+    ports:
+      - "8080:8080"
+    volumes:
+      - history:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # The image has its own HEALTHCHECK (it checks the app, never the modem).
 
-networks:
-  default:
-    driver: bridge
+volumes:
+  history:
