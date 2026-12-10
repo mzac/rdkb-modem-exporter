@@ -47,9 +47,10 @@
     else if (p.circuit_open) { text = "PAUSED: MODEM OVERLOADED"; cls = "bad"; }
     else if (p.consecutive_failures > 0) {
       if (p.last_reason === "login_rejected") text = "LOGIN REJECTED";
+      else if (p.last_reason === "session_expired") { text = "SESSION ENDED: WAITING TO LOG IN"; cls = "marginal"; }
       else if (["unreachable", "timeout", "http_error"].includes(p.last_reason)) text = "MODEM UNREACHABLE";
       else text = "POLL FAILING";
-      cls = "bad";
+      if (cls === "good") cls = "bad";
     } else if (c.stale) { text = "STALE"; cls = "marginal"; }
     else if (c.summary && c.summary.worst_band === "bad") cls = "bad";
     else if (c.summary && c.summary.worst_band === "marginal") cls = "marginal";

@@ -40,7 +40,7 @@ class App:
                 poll_interval=cfg.poll_interval,
                 clock=clock,
             )
-        self.client = client or ModemClient(cfg, observer=self.state.observe_request)
+        self.client = client or ModemClient(cfg, observer=self._observe_request)
         self.mqtt = None
         if cfg.mqtt_enabled:
             from rdkb_modem_exporter.mqtt import MqttPublisher
@@ -53,6 +53,12 @@ class App:
         self.registry = build_registry(self.state, cfg, clock)
         self.server: Server | None = None
         self._threads: list[threading.Thread] = []
+
+    def _observe_request(self, page: str, seconds: float, timed_out: bool = False) -> None:
+        """Called by the client after every modem request: timing + liveness heartbeat (a
+        slow poll must not look like a hung poller)."""
+        self.state.observe_request(page, seconds, timed_out)
+        self.state.beat()
 
     def _mqtt_extras(self, snap: Snapshot) -> dict:
         if self.storage is None:

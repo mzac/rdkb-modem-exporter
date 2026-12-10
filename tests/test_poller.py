@@ -10,6 +10,7 @@ from rdkb_modem_exporter.client import (
     ModemHTTPError,
     ModemTimeout,
     ModemUnreachable,
+    SessionExpired,
 )
 from rdkb_modem_exporter.poller import Poller, backoff_seconds
 from rdkb_modem_exporter.state import State
@@ -302,6 +303,37 @@ def test_login_throttle_defers_poll(stats_html):
     clock.t = p.next_poll + 1
     p.step()
     assert client.calls == 1
+
+
+def test_run_survives_an_exception_outside_the_poll(stats_html, caplog):
+    p, client, state, clock, _ = make(stats_html)
+    orig = p.step
+    n = []
+
+    def step():
+        n.append(1)
+        if len(n) == 1:
+            raise RuntimeError("boom in set_schedule")
+        orig()
+        if len(n) > 3:
+            p.stop.set()
+
+    p.step = step
+    with caplog.at_level(logging.ERROR):
+        p.run()
+    assert len(n) == 4 and client.calls >= 1  # the thread kept going
+    assert "poller error" in caplog.text
+
+
+def test_session_expired_waits_for_the_login_interval(stats_html):
+    p, client, state, clock, _ = make(stats_html, [SessionExpired("x"), stats_html])
+    r = p.poll_once()
+    assert not r.ok and r.reason == "session_expired"
+    client.session = False
+    client.wait_for_login = 200
+    clock.t = p.next_poll + 1
+    p.step()
+    assert client.calls == 1  # deferred until a login is allowed again
 
 
 def test_run_exits_on_stop_and_marks_dead(stats_html):

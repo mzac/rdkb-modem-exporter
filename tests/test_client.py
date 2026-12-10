@@ -11,6 +11,7 @@ from rdkb_modem_exporter.client import (
     ModemHTTPError,
     ModemTimeout,
     ModemUnreachable,
+    SessionExpired,
 )
 
 
@@ -133,6 +134,7 @@ def test_expired_session_one_relogin(tmp_path, login_html):
             ("GET", "/network_setup.jst"): [STATS, Resp(200, login_html), STATS],
         },
         tmp_path,
+        MODEM_LOGIN_MIN_INTERVAL="0",
     )
     c.fetch_stats_html()
     html, logged_in = c.fetch_stats_html()
@@ -147,6 +149,7 @@ def test_expired_by_redirect(tmp_path):
             ("GET", "/network_setup.jst"): [STATS, Resp(302, "", {"Location": "index.jst"}), STATS],
         },
         tmp_path,
+        MODEM_LOGIN_MIN_INTERVAL="0",
     )
     c.fetch_stats_html()
     assert c.fetch_stats_html()[1] is True
@@ -172,6 +175,7 @@ def test_relogin_still_login_page_stops(tmp_path, login_html):
             ("GET", "/network_setup.jst"): [STATS, Resp(200, login_html)],
         },
         tmp_path,
+        MODEM_LOGIN_MIN_INTERVAL="0",
     )
     c.fetch_stats_html()
     with pytest.raises(LoginRejected):
@@ -316,3 +320,36 @@ def test_keepalive_get_and_expiry(tmp_path, login_html):
     assert c.has_session() and "keepalive" in seen
     c.keepalive()  # the modem now answers with the login page: session dropped, login allowed at once
     assert not c.has_session() and c.login_wait() == 0
+
+
+def test_expired_session_within_login_interval_waits(tmp_path, login_html):
+    now = [1000.0]
+    cfg = make_cfg(tmp_path, MODEM_LOGIN_MIN_INTERVAL="300")
+    s = FakeSession(
+        {
+            ("POST", "/check.jst"): [OK_LOGIN],
+            ("GET", "/network_setup.jst"): [STATS, Resp(200, login_html), STATS],
+        }
+    )
+    c = ModemClient(cfg, s, sleep=lambda x: None, clock=lambda: now[0])
+    c.fetch_stats_html()
+    now[0] += 120  # the owner logged in to the admin UI and kicked our session out
+    with pytest.raises(SessionExpired) as ei:
+        c.fetch_stats_html()
+    assert ei.value.reason == "session_expired" and ei.value.logged_in is False
+    assert len(s.posts) == 1 and not c.has_session()  # no second login inside the interval
+    assert 179 < c.login_wait() <= 180
+
+
+def test_login_200_with_cookie_and_alert_is_rejected(tmp_path):
+    bad = Resp(200, "<html><script>alert('Incorrect password');</script></html>")
+    c, s = client({("POST", "/check.jst"): [bad]}, tmp_path)  # the modem also sets a cookie
+    with pytest.raises(LoginRejected) as ei:
+        c.fetch_stats_html()
+    assert ei.value.detail == "Incorrect password" and not s.gets
+
+
+def test_login_200_logged_in_page_with_alert_code_is_accepted(tmp_path):
+    ok = Resp(200, "<html><a href='logout.jst'>Logout</a><script>alert('x')</script></html>")
+    c, _ = client({("POST", "/check.jst"): [ok], ("GET", "/network_setup.jst"): [STATS]}, tmp_path)
+    assert c.fetch_stats_html()[1] is True

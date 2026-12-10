@@ -49,6 +49,12 @@ class LoginRejected(ModemError):
     reason = "login_rejected"
 
 
+class SessionExpired(ModemError):
+    """The modem dropped our session and a new login would break MODEM_LOGIN_MIN_INTERVAL."""
+
+    reason = "session_expired"
+
+
 def _safe_exc(e: Exception, url: str) -> str:
     """Exception text we may log: type + URL path only (never a body, header or cookie)."""
     return f"{type(e).__name__} {urlsplit(url).path}"
@@ -171,6 +177,12 @@ class ModemClient:
         status = resp.status_code
         if status >= 500:
             raise ModemHTTPError(f"login answered status {status}")
+        text = resp.text or "" if status == 200 else ""
+        m = _ALERT.search(text)
+        if m and "logout" not in text.lower():
+            # the modem's own message ("Incorrect password"), even if it also set a cookie
+            detail = re.sub(r"\s+", " ", m.group(2)).strip()[:200] or f"status {status}"
+            raise LoginRejected(detail)
         location = (resp.headers.get("Location") or "").lower()
         if (
             status in (302, 303)
@@ -187,11 +199,7 @@ class ModemClient:
             and not is_login_page(resp.text or "")
         ):
             return
-        detail = f"status {status}"
-        m = _ALERT.search(resp.text or "") if status == 200 else None
-        if m:
-            detail = re.sub(r"\s+", " ", m.group(2)).strip()[:200] or detail
-        raise LoginRejected(detail)
+        raise LoginRejected(f"status {status}")
 
     def logout(self, timeout: float = 5) -> None:
         """Best effort: errors are swallowed."""
@@ -228,6 +236,10 @@ class ModemClient:
             if self._expired(resp):
                 if logged_in:
                     raise LoginRejected("login accepted but stats page still shows login")
+                if self.login_wait() > 0:
+                    # never log in more often than MODEM_LOGIN_MIN_INTERVAL: the poller waits
+                    self.drop_session()
+                    raise SessionExpired("the modem ended the session; next login delayed")
                 logged_in = True
                 self._login()
                 resp = self._get_stats()
