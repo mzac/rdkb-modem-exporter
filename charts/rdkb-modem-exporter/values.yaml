@@ -38,7 +38,8 @@ mqtt:
   tls: false
   tlsInsecure: false
   discoveryPrefix: homeassistant
-  deviceName: helix_modem   # keep the 1.x default so Home Assistant entities survive
+  deviceName: helix_modem   # topic/unique-id stem: keep the 1.x default so HA entities survive
+  deviceLabel: ""           # HA device title; empty = vendor + model read from the modem
   perChannel: legacy
   username: ""            # like modem.password: only for the chart-made Secret
   password: ""

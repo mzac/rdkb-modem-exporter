@@ -26,7 +26,8 @@ log = logging.getLogger(__name__)
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="rdkb-modem-exporter",
-        description="Videotron Helix (XB7) modem stats: web UI, Prometheus metrics, MQTT. "
+        description="RDK-B cable gateway (XB6/XB7/XB8) signal stats: web UI, Prometheus metrics, "
+        "Home Assistant MQTT. "
         "Configuration is by environment variables only (no passwords on the command line).",
     )
     sub = p.add_subparsers(dest="command")

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "rdkb-modem-exporter"
 dynamic = ["version"]
-description = "Prometheus exporter, web UI and Home Assistant MQTT bridge for RDK-B cable gateways (Videotron Helix XB7, Xfinity, Rogers, Cox)"
+description = "Prometheus exporter, web UI and Home Assistant (MQTT) bridge for RDK-B cable gateways (Xfinity, Rogers, Cox, Shaw, Videotron XB6/XB7/XB8)"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }

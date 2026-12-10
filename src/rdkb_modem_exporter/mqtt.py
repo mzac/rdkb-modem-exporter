@@ -14,7 +14,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 
 from rdkb_modem_exporter.config import Config
-from rdkb_modem_exporter.models import PollResult, Snapshot, summarize
+from rdkb_modem_exporter.models import ModemInfo, PollResult, Snapshot, summarize
 
 log = logging.getLogger(__name__)
 
@@ -70,6 +70,14 @@ def _static_sensors():
 
 
 LEGACY_COUNT = 13
+DEFAULT_DEVICE_TITLE = "Cable Modem"
+
+
+def _identity(info: ModemInfo | None) -> tuple:
+    """The parts of the modem info that go into the HA device block."""
+    if info is None:
+        return (None, None, None, None)
+    return (info.vendor, info.model, info.product_type, info.firmware)
 
 
 class MqttPublisher:
@@ -85,18 +93,28 @@ class MqttPublisher:
         self._lock = threading.RLock()
         self._channels: tuple | None = None  # (ds ids, us ids) of the last snapshot
         self._discovered: tuple | None = None
-        self._firmware: str | None = None
+        self._identity: tuple | None = None  # None until the first good poll
+        self._announced: set[str] = set()  # per-channel config topics sent by this process
         self._cleared = False
         self._last_success: str | None = None
 
     # -- discovery ---------------------------------------------------------------------
-    def device_info(self, firmware: str | None = None) -> dict:
+    def device_info(self, identity: tuple | None = None) -> dict:
+        """HA device block. ``identifiers`` never changes (1.x entities and history stay);
+        name, manufacturer and model come from the modem's own page."""
+        vendor, model, product, firmware = identity or (None, None, None, None)
+        model_text = model or product
+        if model and product and product.lower() not in model.lower():
+            model_text = f"{model} ({product})"
+        auto = " ".join(p for p in (vendor, model_text) if p)
         dev = {
             "identifiers": [self.d],
-            "name": "Videotron Helix Modem",
-            "manufacturer": "Technicolor",
-            "model": "CGM4331COM (XB7)",
+            "name": self.cfg.mqtt_device_label or auto or DEFAULT_DEVICE_TITLE,
         }
+        if vendor:
+            dev["manufacturer"] = vendor
+        if model_text:
+            dev["model"] = model_text
         if firmware:
             dev["sw_version"] = firmware
         return dev
@@ -162,12 +180,15 @@ class MqttPublisher:
             )
         return specs  # fmt: skip
 
-    def discovery_messages(self, ds=(), us=(), firmware: str | None = None):
+    def _sensor_topic(self, uid: str) -> str:
+        return f"{self.prefix}/sensor/{self.d}/{self.d}_{uid}/config"
+
+    def discovery_messages(self, ds=(), us=(), identity: tuple | None = None):
         """All discovery messages as (topic, payload dict or None for 'remove')."""
-        dev = self.device_info(firmware)
+        dev = self.device_info(identity)
         out = []
         for spec in _static_sensors() + self.channel_specs(ds, us):
-            topic = f"{self.prefix}/sensor/{self.d}/{self.d}_{spec['uid']}/config"
+            topic = self._sensor_topic(spec["uid"])
             if spec["uid"] == "wan_ip" and not self.cfg.expose_wan_ip:
                 out.append((topic, None))
             else:
@@ -190,12 +211,21 @@ class MqttPublisher:
         return out
 
     def _send_discovery(self) -> None:
+        """Sent once the modem has been read (the device title comes from its page)."""
+        if self._identity is None:
+            return
         ds, us = ([], [])
         if self._channels:
             ds, us = self._channels
-        for topic, payload in self.discovery_messages(ds, us, self._firmware):
+        msgs = self.discovery_messages(ds, us, self._identity)
+        channel_topics = {self._sensor_topic(spec["uid"]) for spec in self.channel_specs(ds, us)}
+        for topic, payload in msgs:
             self._pub(topic, "" if payload is None else json.dumps(payload), qos=1, retain=True)
-        self._discovered = (self._channels, self._firmware)
+        # channels that went away: remove their sensors from Home Assistant
+        for topic in sorted(self._announced - channel_topics):
+            self._pub(topic, "", qos=1, retain=True)
+        self._announced = channel_topics
+        self._discovered = (self._channels, self._identity)
         log.info("published Home Assistant discovery")
 
     # -- connection --------------------------------------------------------------------
@@ -348,8 +378,8 @@ class MqttPublisher:
                 tuple((c.channel_id, c.index) for c in snap.upstream),
             )
             self._channels = channels
-            self._firmware = snap.info.firmware
-            if self.connected and self._discovered != (channels, self._firmware):
+            self._identity = _identity(snap.info)
+            if self.connected and self._discovered != (channels, self._identity):
                 self._send_discovery()
             self._pub(f"{self.d}/state", json.dumps(self.state_payload(snap)), qos=0, retain=False)
             self._pub(

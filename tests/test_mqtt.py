@@ -1,10 +1,12 @@
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from conftest import make_cfg
 
 from rdkb_modem_exporter.models import ModemInfo, PollResult, Snapshot
-from rdkb_modem_exporter.mqtt import MqttPublisher
+from rdkb_modem_exporter.mqtt import LEGACY_COUNT, MqttPublisher
 from rdkb_modem_exporter.parser import parse_network_setup
 
 
@@ -68,7 +70,14 @@ def build(tmp_path, **env):
     return m, made[0], cfg
 
 
-def connect(m, fake):
+REAL = Path(__file__).parent / "fixtures" / "real" / "prod_24.2_PD.html"
+REAL_ID = ("Technicolor", "CGM4331COM", "XB7", "Prod_24.2_PD")
+
+
+def connect(m, fake, seed=True):
+    """Connect; ``seed`` = pretend a good poll already read the modem (discovery needs it)."""
+    if seed and m._identity is None:
+        m._identity = REAL_ID
     m._on_connect(fake, None, {}, SimpleNamespace(is_failure=False), None)
 
 
@@ -119,10 +128,7 @@ def test_legacy_discovery_reproduced_exactly(tmp_path, stats_html):
         assert payload["state_topic"] == "helix_modem/state"
         assert payload["value_template"] == "{{ value_json." + key + " }}"
         assert payload["availability_topic"] == "helix_modem/availability"
-        assert payload["device"]["identifiers"] == ["helix_modem"]
-        assert payload["device"]["name"] == "Videotron Helix Modem"
-        assert payload["device"]["manufacturer"] == "Technicolor"
-        assert payload["device"]["model"] == "CGM4331COM (XB7)"
+        assert payload["device"]["identifiers"] == ["helix_modem"]  # 1.x device kept
         assert qos == 1 and retain is True
         assert payload["expire_after"] == 360
     snr = disc["homeassistant/sensor/helix_modem/helix_modem_ds_snr_min/config"][0]
@@ -314,3 +320,74 @@ def test_extras_are_merged(tmp_path, stats_html):
     m.publish(result(stats_html))
     d = json.loads([p for p in fake.pubs if p[0] == "helix_modem/state"][-1][1])
     assert (d["uncorrectable_1h"], d["correctable_1h"], d["worst_band"]) == (3, 9, "good")
+
+
+def test_device_block_comes_from_the_modem_page(tmp_path):
+    m, fake, _ = build(tmp_path)
+    connect(m, fake, seed=False)
+    m.publish(result(REAL.read_text(encoding="utf-8")))
+    dev = next(p for p in discovery(fake).values() if p[0])[0]["device"]
+    assert dev == {
+        "identifiers": ["helix_modem"],
+        "name": "Technicolor CGM4331COM (XB7)",
+        "manufacturer": "Technicolor",
+        "model": "CGM4331COM (XB7)",
+        "sw_version": "Prod_24.2_PD",
+    }
+
+
+def test_device_label_overrides_the_title_only(tmp_path):
+    m, fake, _ = build(tmp_path, MQTT_DEVICE_LABEL="Videotron Helix Modem")
+    connect(m, fake)
+    dev = next(p for p in discovery(fake).values() if p[0])[0]["device"]
+    assert dev["name"] == "Videotron Helix Modem" and dev["model"] == "CGM4331COM (XB7)"
+    assert dev["identifiers"] == ["helix_modem"]
+
+
+@pytest.mark.parametrize(
+    "identity,want",
+    [((None, None, None, None), {"name": "Cable Modem"}),
+     (("Arris", "TG3482G", None, None), {"name": "Arris TG3482G", "manufacturer": "Arris",
+                                         "model": "TG3482G"}),
+     (("Technicolor", "CGM4981COM", "XB8", "Prod_25"), {"name": "Technicolor CGM4981COM (XB8)",
+      "manufacturer": "Technicolor", "model": "CGM4981COM (XB8)", "sw_version": "Prod_25"})],
+)  # fmt: skip
+def test_device_info_variants(tmp_path, identity, want):
+    m, *_ = build(tmp_path)
+    assert m.device_info(identity) == {"identifiers": ["helix_modem"], **want}
+
+
+def test_discovery_waits_for_the_first_good_poll(tmp_path, stats_html):
+    m, fake, _ = build(tmp_path)
+    connect(m, fake, seed=False)
+    assert not discovery(fake)  # nothing to name the device after yet
+    m.publish(PollResult(1.0, False, "timeout", "x", 1.0))
+    assert not discovery(fake)
+    m.publish(result(stats_html))
+    assert len(discovery(fake)) >= LEGACY_COUNT
+
+
+def test_discovery_resent_when_the_modem_identity_changes(tmp_path):
+    html = REAL.read_text(encoding="utf-8")
+    m, fake, _ = build(tmp_path)
+    connect(m, fake, seed=False)
+    m.publish(result(html))
+    n = len([t for t in fake.topics() if "/config" in t])
+    m.publish(result(html.replace("Prod_24.2_PD &amp; Prod_24.2_PD", "Prod_25.1")))
+    assert len([t for t in fake.topics() if "/config" in t]) == 2 * n
+    dev = json.loads([p for p in fake.pubs if "/config" in p[0] and p[1]][-1][1])["device"]
+    assert dev["sw_version"] == "Prod_25.1"
+
+
+def test_channels_that_disappear_are_removed(tmp_path, stats_html):
+    m, fake, _ = build(tmp_path, MQTT_PER_CHANNEL="all")
+    connect(m, fake, seed=False)
+    res = parse_network_setup(stats_html)
+    m.publish(result(stats_html))
+    gone = res.downstream[-1].channel_id
+    fake.pubs.clear()
+    snap = Snapshot(2.0, res.info, res.downstream[:-1], res.upstream)
+    m.publish(PollResult(2.0, True, snapshot=snap))
+    removed = [t for t, p, _, r in fake.pubs if p == "" and "/config" in t and r]
+    assert f"homeassistant/sensor/helix_modem/helix_modem_ds{gone}_snr/config" in removed
+    assert f"homeassistant/sensor/helix_modem/helix_modem_ds{gone}_power/config" in removed

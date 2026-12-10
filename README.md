@@ -93,6 +93,7 @@ All settings are environment variables. Only `MODEM_PASSWORD` (or `MODEM_PASSWOR
 | `MQTT_TLS` / `MQTT_TLS_INSECURE` | `false` | |
 | `MQTT_DISCOVERY_PREFIX` | `homeassistant` | |
 | `DEVICE_NAME` | `helix_modem` | Topic prefix and unique-id stem; keep it so Home Assistant entities survive |
+| `MQTT_DEVICE_LABEL` | (from the modem) | Home Assistant device title; default = vendor + model read from the modem, e.g. `Technicolor CGM4331COM (XB7)` |
 | `MQTT_PER_CHANNEL` | `legacy` | `legacy` (first 4 downstream + all upstream), `all`, `none` |
 
 ## Endpoints
