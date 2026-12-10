@@ -23,9 +23,12 @@ log = logging.getLogger(__name__)
 
 
 class App:
-    def __init__(self, cfg: Config, client=None, mqtt_factory=None, clock=time.time):
+    def __init__(
+        self, cfg: Config, client=None, mqtt_factory=None, clock=time.time, run_poller: bool = True
+    ):
         self.cfg = cfg
         self.clock = clock
+        self.run_poller = run_poller
         self.stop_event = threading.Event()
         self.state = State(clock)
         self.storage: Storage | None = None
@@ -76,7 +79,10 @@ class App:
         self.server = Server((self.cfg.listen_addr, self.cfg.listen_port), ctx)
         if self.mqtt is not None:
             self.mqtt.start()
-        for name, target in (("poller", self.poller.run), ("http", self.server.serve_forever)):
+        targets = [("http", self.server.serve_forever)]
+        if self.run_poller:
+            targets.insert(0, ("poller", self.poller.run))
+        for name, target in targets:
             t = threading.Thread(target=target, name=name, daemon=True)
             t.start()
             self._threads.append(t)
@@ -84,7 +90,7 @@ class App:
 
     def stop(self) -> None:
         self.stop_event.set()
-        poller_thread = self._threads[0] if self._threads else None
+        poller_thread = next((t for t in self._threads if t.name == "poller"), None)
         joined = True
         if poller_thread is not None:
             poller_thread.join(10)

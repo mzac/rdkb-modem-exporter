@@ -46,3 +46,4 @@ select = ["E", "F", "W", "I", "B", "UP", "S"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+filterwarnings = ["ignore::pytest.PytestUnraisableExceptionWarning"]
