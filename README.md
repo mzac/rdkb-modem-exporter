@@ -316,13 +316,15 @@ firmware and ISP. Details: [docs/fixtures.md](docs/fixtures.md) and [CONTRIBUTIN
 
 ## Screenshots
 
-*Draft: generated from synthetic demo data (`rdkb-modem-exporter demo`), not a real modem. They will
-be redone after the design review.*
+Generated from synthetic demo data (`rdkb-modem-exporter demo`), not a real modem:
+`python scripts/screenshots.py` redraws them. Try the other states with
+`rdkb-modem-exporter demo --scenario degraded|outage|first-poll|router|unknown`.
 
 | | |
 |---|---|
 | ![Overview, light](docs/images/overview-light.png) | ![Overview, dark](docs/images/overview-dark.png) |
 | ![Channels](docs/images/channels.png) | ![History](docs/images/history.png) |
+| ![Phone](docs/images/phone.png) | ![Events](docs/images/events.png) |
 
 ## Security
 

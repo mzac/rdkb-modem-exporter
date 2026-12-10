@@ -86,32 +86,49 @@ def main() -> int:
             browser = p.chromium.launch()
             for scheme in ("light", "dark"):
                 ctx = browser.new_context(
-                    viewport={"width": 1380, "height": 900}, color_scheme=scheme
+                    viewport={"width": 1380, "height": 1180}, color_scheme=scheme
                 )
                 page = ctx.new_page()
                 page.goto(base, wait_until="networkidle")
-                page.wait_for_selector(".chart canvas")
-                page.click("#ranges button:text-is('7 d')")
-                page.wait_for_timeout(1200)
-                page.evaluate("window.scrollTo(0, 0)")
+                page.wait_for_selector("#spectrum .bar")
+                page.wait_for_timeout(500)
                 f = out / f"overview-{scheme}.png"
                 page.screenshot(path=str(f))
                 written.append(f)
+                if scheme == "dark":
+                    page.set_viewport_size({"width": 1280, "height": 640})
+                    page.wait_for_timeout(400)
+                    f = out / "social.png"
+                    page.screenshot(path=str(f))
+                    written.append(f)
+                    page.set_viewport_size({"width": 1380, "height": 1180})
                 if scheme == "light":
-                    for name, a, b in (
-                        ("channels", "//h2[text()='Downstream']", "#us"),
-                        ("history", "//h2[text()='History']", "#charts"),
-                        ("events", "//h2[text()='Events']", "#events"),
-                        ("signal-levels", "//h2[text()='Signal levels']", "#legendnote"),
-                    ):
-                        f = out / f"{name}.png"
-                        clip(page, a, b, f)
-                        written.append(f)
-                    # one channel highlighted from the shared legend
+                    page.evaluate("location.hash = '#history'")
+                    page.wait_for_selector(".chart canvas")
+                    page.click("#ranges button:text-is('7 d')")
+                    page.wait_for_timeout(1200)
+                    f = out / "history.png"
+                    clip(page, "#ranges", "#charts", f)
+                    written.append(f)
                     page.click(".chip >> nth=11")
                     page.wait_for_timeout(300)
                     f = out / "history-highlight.png"
-                    clip(page, "//h2[text()='History']", "#charts", f)
+                    clip(page, "#ranges", "#charts", f)
+                    written.append(f)
+                    page.evaluate("location.hash = '#channels'")
+                    page.wait_for_timeout(300)
+                    f = out / "channels.png"
+                    clip(page, "//h2[text()='Downstream']", "#us", f)
+                    written.append(f)
+                    page.evaluate("location.hash = '#events'")
+                    page.wait_for_timeout(300)
+                    f = out / "events.png"
+                    clip(page, "//h2[text()='Events']", "#events", f)
+                    written.append(f)
+                    page.evaluate("location.hash = '#about'")
+                    page.wait_for_timeout(300)
+                    f = out / "signal-levels.png"
+                    clip(page, "//h2[text()='Signal levels']", "#legendnote", f)
                     written.append(f)
                 ctx.close()
             ctx = browser.new_context(
@@ -119,12 +136,14 @@ def main() -> int:
             )
             page = ctx.new_page()
             page.goto(base, wait_until="networkidle")
-            page.wait_for_selector(".chart canvas")
+            page.wait_for_selector("#spectrum .bar")
             f = out / "phone.png"
             page.screenshot(path=str(f))
             written.append(f)
+            page.evaluate("location.hash = '#history'")
+            page.wait_for_selector(".chart canvas")
             f = out / "phone-history.png"
-            clip(page, "//h2[text()='History']", "#charts", f)
+            clip(page, "#ranges", "#charts", f)
             written.append(f)
             browser.close()
     finally:

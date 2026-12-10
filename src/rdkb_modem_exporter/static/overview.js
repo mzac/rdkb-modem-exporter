@@ -339,7 +339,7 @@
       else if (band === "marginal") svg("path", { d: "M" + px + " 16 l5 14 h-10 z" }, g);
       else svg("circle", { cx: px, cy: 24, r: 4 }, g);
     }
-    $("tlnote").textContent = recent.length ? recent.length + " events; the Events tab has the details." : "No events in the last 24 hours.";
+    $("tlnote").textContent = recent.length ? recent.length + (recent.length === 1 ? " event" : " events") + "; the Events tab has the details." : "No events in the last 24 hours.";
   }
   R.renderTimeline = renderTimeline;
 
