@@ -45,6 +45,10 @@ class ModemHTTPError(ModemError):
     reason = "http_error"
 
 
+class AccessDenied(ModemError):
+    reason = "access_denied"
+
+
 class LoginRejected(ModemError):
     reason = "login_rejected"
 
@@ -245,6 +249,26 @@ class ModemClient:
         finally:
             if per_poll:
                 self.logout()
+
+    def fetch_page(self, path: str, page: str, timeout: float = 10.0) -> str:
+        """GET one registered extended page. Never logs in: no session or an expired one is
+        ``SessionExpired`` (the stats poll owns the session)."""
+        from rdkb_modem_exporter import pages as _pages
+
+        if path not in {p.path for p in _pages.PAGES}:
+            raise ValueError(f"page {path!r} is not in the registry")
+        if not self.has_session():
+            raise SessionExpired("no session for an extended page")
+        resp = self._request("GET", path, page, timeout=timeout)
+        if self._expired(resp):
+            raise SessionExpired("extended page answered with the login page")
+        if resp.status_code in (401, 403, 404):
+            raise AccessDenied(f"status {resp.status_code}")
+        if resp.status_code != 200:
+            raise ModemHTTPError(f"extended page answered status {resp.status_code}")
+        if not resp.encoding:
+            resp.encoding = "utf-8"
+        return resp.content.decode(resp.encoding, errors="replace")
 
     def close(self) -> None:
         self.session.close()

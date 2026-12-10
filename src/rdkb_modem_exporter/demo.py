@@ -307,6 +307,28 @@ def run_demo(
     state.set_logins(_NullClient.login_results)
     if last is not None and last.ok:
         state.update(last)
+    state.set_extended(
+        {
+            "hardware": {
+                "memory": {
+                    "dram_total": 1024**3,
+                    "dram_used": 610 * 1024**2,
+                    "flash_total": 256 * 1024**2,
+                }
+            },
+            "lan": {
+                "ports": [
+                    {"port": 1, "up": True, "speed_bps": 10**9},
+                    {"port": 2, "up": False, "speed_bps": None},
+                ]
+            },
+            "connection_status": {"lan_clients": 6},
+        },
+        {
+            n: {"ok": True, "error": "", "last_success": time.time(), "last_attempt": time.time()}
+            for n in ("hardware", "lan", "connection_status")
+        },
+    )
     stop = stop or threading.Event()
 
     def live() -> None:

@@ -57,6 +57,10 @@ waits before logging in again), `unexpected_page` (no channel tables: not the st
 | `rdkb_modem_primary_downstream_channel` | gauge | | Channel ID of the primary downstream channel |
 | `rdkb_modem_dhcp_lease_remaining_seconds` | gauge | `family` (`4`) | Time left on the WAN DHCP lease (absent when blank, e.g. bridge mode IPv6) |
 | `rdkb_modem_bridge_mode` | gauge | | 1 in bridge mode |
+| `rdkb_modem_memory_bytes` | gauge | `kind` | Modem DRAM / flash (`dram_total`, `dram_used`, `dram_available`, `flash_*`), from the hardware page (extended pages) |
+| `rdkb_modem_lan_port_up` / `rdkb_modem_lan_port_speed_bits_per_second` | gauge | `port` | Ethernet ports, from the LAN page |
+| `rdkb_modem_lan_clients` | gauge | | Clients the modem lists, from the connection status page |
+| `rdkb_modem_page_up` / `rdkb_modem_page_last_success_timestamp_seconds` | gauge | `page` | Health of each extended page read |
 | `rdkb_modem_events_total` | counter | `kind`, `severity` | Derived events since this process started |
 
 The WAN IP is never a metric.

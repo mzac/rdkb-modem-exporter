@@ -8,10 +8,11 @@ import threading
 import time
 from pathlib import Path
 
-from rdkb_modem_exporter.client import LoginRejected, ModemClient, ModemError
+from rdkb_modem_exporter.client import AccessDenied, LoginRejected, ModemClient, ModemError
 from rdkb_modem_exporter.config import Config
 from rdkb_modem_exporter.events import severity_of
 from rdkb_modem_exporter.models import ModemInfo, PollResult, Snapshot, summarize
+from rdkb_modem_exporter.pages import PAGES, parse_page
 from rdkb_modem_exporter.parser import NoChannelTables, ParseError, parse_network_setup
 from rdkb_modem_exporter.sanitize import SanitizeAbort, sanitize_html
 from rdkb_modem_exporter.state import State
@@ -58,6 +59,8 @@ class Poller:
         self._poll_lock = threading.Lock()
         self.unhealthy = 0  # consecutive polls where the modem itself failed
         self.circuit_open = False
+        self._ext: dict[str, dict] = {}  # page -> {last_attempt, last_success, ok, error, data}
+        self._ext_denied: dict[str, float] = {}
         self.delay = float(cfg.poll_interval)
 
     # ---------------------------------------------------------------------------------
@@ -157,6 +160,7 @@ class Poller:
         self.next_poll = t0 + self.next_delay(result)
         if t1 >= self.next_poll:
             self.next_poll = t1 + OVERRUN_DELAY
+        self._extended_slot(result)
         in_backoff = self.unhealthy > 0
         self.state.set_schedule(
             self.next_poll,
@@ -165,6 +169,60 @@ class Poller:
             self.circuit_open,
         )
         return result
+
+    def _extended_slot(self, result: PollResult) -> None:
+        """At most ONE extra page request per cycle, only after a healthy stats poll. It never
+        logs in, never fails the poll and is skipped when the next poll is near."""
+        cfg = self.cfg
+        if not cfg.extended_stats or not result.ok or result.logged_in:
+            return
+        now = self.clock()
+        if self.circuit_open or self.unhealthy or result.duration_s >= 20:
+            return
+        if self.next_poll - now < 30 or not self.client.has_session():
+            return
+        enabled = [p for p in PAGES if not cfg.extended_pages or p.name in cfg.extended_pages]
+        best, best_due = None, 1.0
+        for p in enabled:
+            st = self._ext.get(p.name, {})
+            every = max(p.interval, cfg.extended_interval)
+            if now < self._ext_denied.get(p.name, 0):
+                continue
+            due = (now - st.get("last_attempt", 0)) / every if st else 1e9
+            if due >= best_due:
+                best, best_due = p, due
+        if best is None:
+            return
+        st = self._ext.setdefault(best.name, {})
+        st["last_attempt"] = now
+        try:
+            html = self.client.fetch_page(best.path, best.name, best.timeout)
+            data = parse_page(best.name, html)
+            st.update(ok=data is not None, error="" if data is not None else "unexpected_page")
+            if data is not None:
+                st.update(last_success=now, data=data)
+        except AccessDenied:
+            self._ext_denied[best.name] = now + 86400  # retried daily
+            st.update(ok=False, error="access_denied")
+        except ModemError as e:
+            st.update(ok=False, error=e.reason)
+            if e.reason == "unreachable":
+                self.client.drop_session()
+        except Exception:  # noqa: BLE001
+            log.debug("extended page failed", exc_info=True)
+            st.update(ok=False, error="internal")
+        self.state.set_extended(
+            {n: s["data"] for n, s in self._ext.items() if s.get("data") and s.get("ok")},
+            {
+                n: {
+                    "ok": s.get("ok"),
+                    "error": s.get("error", ""),
+                    "last_success": s.get("last_success"),
+                    "last_attempt": s.get("last_attempt"),
+                }
+                for n, s in self._ext.items()
+            },
+        )
 
     def _fetch(self, t0: float) -> PollResult:
         html = ""

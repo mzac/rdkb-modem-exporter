@@ -92,6 +92,14 @@
       },
       "additionalProperties": false
     },
+    "extended": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "interval": {"type": "integer", "minimum": 300, "maximum": 86400},
+        "pages": {"type": "string"}
+      }
+    },
     "pollInterval": {
       "type": "integer",
       "minimum": 60,

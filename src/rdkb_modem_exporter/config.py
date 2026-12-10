@@ -52,6 +52,9 @@ class Config:
     db_max_mb: int = 256
     expose_wan_ip: bool = True
     debug_save_html: bool = False
+    extended_stats: bool = True
+    extended_interval: int = 600
+    extended_pages: tuple = ()
     web_username: str = ""
     web_password: str = ""
     web_auth_metrics: bool = False
@@ -248,6 +251,14 @@ class Config:
                 errors.append(
                     f"MQTT_ENTITIES: unknown group {g!r} (use {', '.join(ENTITY_GROUPS)})"
                 )
+        from rdkb_modem_exporter.pages import PAGES as _EXT
+
+        ext_pages = tuple(
+            dict.fromkeys(x.strip().lower() for x in get("EXTENDED_PAGES").split(",") if x.strip())
+        )
+        for g in ext_pages:
+            if g not in {p.name for p in _EXT}:
+                errors.append(f"EXTENDED_PAGES: unknown page {g!r}")
         tls = get_bool("MQTT_TLS", False)
         tls_insecure = get_bool("MQTT_TLS_INSECURE", False)
         if tls_insecure and not tls:
@@ -277,6 +288,9 @@ class Config:
             db_max_mb=get_int("DB_MAX_MB", 256, 16, 10240),
             expose_wan_ip=get_bool("EXPOSE_WAN_IP", True),
             debug_save_html=get_bool("DEBUG_SAVE_HTML", False),
+            extended_stats=get_bool("EXTENDED_STATS", True),
+            extended_interval=get_int("EXTENDED_INTERVAL", 600, 300, 86400),
+            extended_pages=ext_pages,
             web_username=web_user,
             web_password=web_pw,
             web_auth_metrics=web_auth_metrics,

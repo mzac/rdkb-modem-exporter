@@ -25,6 +25,10 @@ web:
     username: ""          # plain value (not a secret); required when enabled
     password: ""          # ONLY for the chart-made Secret; prefer existingSecret key WEB_PASSWORD
     metrics: false        # also protect /metrics; the ServiceMonitor / VMServiceScrape then get basicAuth
+extended:
+  enabled: true           # EXTENDED_STATS: connection status, hardware and LAN pages
+  interval: 600           # seconds between reads of one extended page
+  pages: ""               # comma list; empty = all
 pollInterval: 120         # seconds between polls, minimum 60
 pollJitter: 10            # +/- percent random jitter on every poll delay
 staleAfter: ""            # seconds after which the last snapshot is no longer exported; "" = default

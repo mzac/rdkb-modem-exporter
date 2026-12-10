@@ -151,6 +151,9 @@ All settings are environment variables. Only `MODEM_PASSWORD` (or `MODEM_PASSWOR
 | `LISTEN_PORT` | `8080` | HTTP port |
 | `EXPOSE_WAN_IP` | `true` | Include the WAN IP in the API, MQTT and events (never in metrics) |
 | `LOG_LEVEL` / `LOG_FORMAT` | `INFO` / `text` | `text` or `json` |
+| `EXTENDED_STATS` | `true` | Read a few more read-only pages (connection status, hardware, LAN) from a queue: at most one extra request per poll cycle, never logs in, never fails a poll. Set `false` for the stats page only |
+| `EXTENDED_INTERVAL` | `600` | Seconds between reads of the same extended page (300 to 86400) |
+| `EXTENDED_PAGES` | all | Comma list limiting them to `connection_status`, `hardware`, `lan` |
 | `DEBUG_SAVE_HTML` | `false` | On parse failures, save a sanitized page to the data dir |
 | `DATA_DIR` | `/data` | Where `modem.db` lives |
 | `HISTORY_ENABLED` | `true` | Keep history in SQLite (UI charts, 1 h / 24 h error windows) |

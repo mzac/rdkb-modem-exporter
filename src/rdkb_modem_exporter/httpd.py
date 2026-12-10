@@ -278,6 +278,8 @@ class Handler(BaseHTTPRequestHandler):
                 except sqlite3.Error:
                     log.debug("history read failed", exc_info=True)
             doc = api.build_current(v.snapshot, now, cfg.stale_after, windows, deltas)
+            doc["extended"] = v.extended
+            doc["pages"] = v.pages
             return self._json(200, doc, head)
         if path == "/api/v1/thresholds":
             return self._json(200, th.as_table(), head)

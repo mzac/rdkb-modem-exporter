@@ -26,6 +26,15 @@ All notable changes. Versions follow [Semantic Versioning](https://semver.org/).
   The history database moves to schema 2 on first start (rows are kept; **a downgrade to 2.0.x moves
   the file aside as `modem.db.corrupt-*` and starts a fresh history**).
 
+### Added (extended pages)
+* `EXTENDED_STATS` (default on): three more read-only pages (`connection_status`, `hardware`, `lan`)
+  are read from a queue, **at most one extra request per poll cycle** and never after a failed,
+  slow or login poll, with the circuit open or within 30 s of the next poll. They never log in and
+  never fail a poll; a 401/403/404 is `access_denied` and retried daily. Only allowlisted numbers
+  are read (memory, port link/speed, client count): no MACs, names, SSIDs or serials.
+  `EXTENDED_INTERVAL` (600 s), `EXTENDED_PAGES`. `current.extended` and `current.pages` in the API.
+  Not done in 2.1.0: a System tab and stored history of these values.
+
 ### Changed
 * Web login hardening: after 5 wrong attempts an address is answered `429` + `Retry-After` at once
   (also for the right password) until 60 s after its last failure; at most 16 requests sleep at once;
