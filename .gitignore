@@ -15,4 +15,7 @@ build/
 .pytest_cache/
 .ruff_cache/
 .coverage
-IMPLEMENTATION_NOTES.md.bak
+# modem page captures (may hold secrets)
+page*.html
+capture*.html
+debug/

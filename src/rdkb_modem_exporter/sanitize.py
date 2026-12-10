@@ -5,7 +5,7 @@ from __future__ import annotations
 import ipaddress
 import re
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Comment, NavigableString
 
 # Allowlist: a form value is kept ONLY when its label is listed here. Everything else on the
 # page (addresses, MACs, serial, SSID, passwords, WPS PIN, DNS, account data ...) is redacted.
@@ -46,6 +46,17 @@ _PRIVATE = [
 ]
 
 
+_BUTTONS = ("submit", "button", "reset")
+
+
+def _text(tag) -> str:
+    return re.sub(r"\s+", " ", tag.get_text(" ").replace("\xa0", " ")).strip()
+
+
+def _label_key(lab) -> str:
+    return _text(lab).lower().rstrip(":").strip()
+
+
 class SanitizeAbort(Exception):
     """A secret is still in the output: nothing must be written."""
 
@@ -67,28 +78,55 @@ def sanitize_html(html: str, secrets: list[str] | tuple[str, ...] = ()) -> tuple
 
     n = 0
     kept: dict[str, str] = {}
-    for row in soup.select("div.form-row"):
-        labels, values = row.select("span.readonlyLabel"), row.select("span.value")
-        for lab, val in zip(labels, values, strict=False):
-            key = re.sub(r"\s+", " ", lab.get_text(" ").replace("\xa0", " ")).strip().lower()
-            key = key.rstrip(":").strip()
-            text = re.sub(r"\s+", " ", val.get_text(" ")).strip()
-            if key in SAFE_LABELS:
-                if text:
-                    token = f"@@KEEP{len(kept)}@@"
-                    kept[token] = text
-                    val.string = token
-            elif text:
-                val.string = "REDACTED"
-                n += 1
-    report.append(f"form values redacted (label not on the allowlist): {n}")
+    # every span.value in the document, wherever it sits; its label is the nearest preceding
+    # sibling span.readonlyLabel, and only the first value after a label is paired with it
+    for val in soup.select("span.value"):
+        lab = val.find_previous_sibling("span", class_="readonlyLabel")
+        key = ""
+        if lab is not None and lab.find_next_sibling("span", class_="value") is val:
+            key = _label_key(lab)
+        text = _text(val)
+        if not text:
+            continue
+        if key in SAFE_LABELS:
+            token = f"@@KEEP{len(kept)}@@"
+            kept[token] = text
+            val.string = token
+        else:
+            val.string = "REDACTED"
+            n += 1
+    report.append(f"form values redacted (label not on the allowlist or no label): {n}")
 
     n = 0
     for inp in soup.find_all("input"):
-        if (inp.get("type") or "").lower() in ("password", "hidden") and inp.get("value"):
+        if (inp.get("type") or "text").lower() not in _BUTTONS and inp.get("value"):
             inp["value"] = ""
             n += 1
-    report.append(f"password/hidden input values emptied: {n}")
+    for ta in soup.find_all("textarea"):
+        if ta.get_text():
+            ta.clear()
+            n += 1
+    report.append(f"input/textarea values emptied: {n}")
+
+    comments = soup.find_all(string=lambda t: isinstance(t, Comment))
+    for c in comments:
+        # drop the blank line the comment leaves too, so a second pass changes nothing
+        nxt = c.next_sibling
+        if isinstance(nxt, NavigableString) and not nxt.strip() and not isinstance(nxt, Comment):
+            prv = c.previous_sibling
+            if isinstance(prv, NavigableString) and not prv.strip():
+                nxt.extract()
+        c.extract()
+    report.append(f"HTML comments removed: {len(comments)}")
+
+    n = 0
+    for tag in soup.find_all(True):
+        for attr in list(tag.attrs):
+            low = attr.lower()
+            if low.startswith(("on", "data-")) or low in ("title", "placeholder"):
+                del tag[attr]
+                n += 1
+    report.append(f"event/data/title attributes removed: {n}")
 
     scripts = soup.find_all("script")
     for s in scripts:

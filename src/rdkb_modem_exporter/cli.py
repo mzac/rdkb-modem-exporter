@@ -119,7 +119,9 @@ def cmd_capture(args, environ: Mapping[str, str]) -> int:
         except SanitizeAbort as e:
             print(f"capture aborted, nothing written: {e}", file=sys.stderr)
             return 1
-    with open(args.out, "w", encoding="utf-8") as fh:
+    # owner-only: a --raw capture holds the Wi-Fi password, serial and MACs
+    fd = os.open(args.out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(out)
     for line in report:
         print(line)
