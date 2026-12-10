@@ -11,39 +11,72 @@
 </head>
 <body>
   <header>
-    <h1>Cable modem</h1>
+    <h1 id="title">Cable modem</h1>
     <span id="pill" class="pill na">WAITING FOR FIRST POLL</span>
     <span id="reason" class="reason" hidden></span>
     <span id="updated" class="muted"></span>
     <span id="version" class="muted"></span>
     <span id="modem" class="muted"></span>
   </header>
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Sections">
+    <button role="tab" id="tab-overview" data-tab="overview" aria-controls="p-overview" aria-selected="true">Overview</button>
+    <button role="tab" id="tab-channels" data-tab="channels" aria-controls="p-channels" aria-selected="false" tabindex="-1">Channels</button>
+    <button role="tab" id="tab-history" data-tab="history" aria-controls="p-history" aria-selected="false" tabindex="-1">History</button>
+    <button role="tab" id="tab-events" data-tab="events" aria-controls="p-events" aria-selected="false" tabindex="-1">Events</button>
+    <button role="tab" id="tab-system" data-tab="system" aria-controls="p-system" aria-selected="false" tabindex="-1">System</button>
+    <button role="tab" id="tab-about" data-tab="about" aria-controls="p-about" aria-selected="false" tabindex="-1">About</button>
+  </nav>
   <div id="banner" class="banner" hidden></div>
   <div id="notes" class="notes muted" hidden></div>
   <div id="appdown" class="banner bad" hidden>cannot reach the app</div>
 
-  <section id="cards" class="cards"></section>
+  <section id="p-overview" role="tabpanel" aria-labelledby="tab-overview">
+    <p id="say" class="say" aria-live="polite"></p>
+    <div id="overview"></div>
+    <section id="cards" class="cards"></section>
+  </section>
 
-  <h2>Downstream</h2>
-  <div class="scroll"><table id="ds" class="data"></table></div>
+  <section id="p-channels" role="tabpanel" aria-labelledby="tab-channels" hidden>
+    <h2>Downstream</h2>
+    <div class="scroll"><table id="ds" class="data"></table></div>
+    <h2>Upstream</h2>
+    <div class="scroll"><table id="us" class="data"></table></div>
+  </section>
 
-  <h2>Upstream</h2>
-  <div class="scroll"><table id="us" class="data"></table></div>
+  <section id="p-history" role="tabpanel" aria-labelledby="tab-history" hidden>
+    <div class="toolbar">
+      <div id="ranges" class="ranges"></div>
+      <div id="hmode" class="ranges" role="group" aria-label="Channel charts show">
+        <button type="button" data-mode="summary">Summary</button><button type="button" data-mode="all">All channels</button>
+      </div>
+    </div>
+    <p id="nohistory" class="muted" hidden>History is disabled (HISTORY_ENABLED=false).</p>
+    <div id="chanlegend" class="chanlegend" hidden></div>
+    <p id="chartsnote" class="err muted" hidden></p>
+    <div id="charts" class="charts"></div>
+  </section>
 
-  <h2>History</h2>
-  <div id="ranges" class="ranges"></div>
-  <p id="nohistory" class="muted" hidden>History is disabled (HISTORY_ENABLED=false).</p>
-  <div id="chanlegend" class="chanlegend" hidden></div>
-  <p id="chartsnote" class="err muted" hidden></p>
-  <div id="charts" class="charts"></div>
+  <section id="p-events" role="tabpanel" aria-labelledby="tab-events" hidden>
+    <h2>Events</h2>
+    <p id="eventsnote" class="err muted" hidden></p>
+    <div class="scroll"><table id="events" class="data"></table></div>
+  </section>
 
-  <h2>Events</h2>
-  <p id="eventsnote" class="err muted" hidden></p>
-  <div class="scroll"><table id="events" class="data"></table></div>
+  <section id="p-system" role="tabpanel" aria-labelledby="tab-system" hidden>
+    <div id="system"></div>
+  </section>
 
-  <h2>Signal levels</h2>
-  <div class="scroll"><table id="legend" class="data"></table></div>
-  <p id="legendnote" class="muted"></p>
+  <section id="p-about" role="tabpanel" aria-labelledby="tab-about" hidden>
+    <h2>Signal levels</h2>
+    <div class="scroll"><table id="legend" class="data"></table></div>
+    <p id="legendnote" class="muted"></p>
+    <h2>About</h2>
+    <p id="aboutver" class="muted"></p>
+    <p class="muted">
+      Documentation and source: github.com/mzac/rdkb-modem-exporter.
+      Metrics for Prometheus are at <a href="metrics">/metrics</a>.
+    </p>
+  </section>
 
   <script src="static/vendor/uPlot.iife.min.js"></script>
   <script src="static/app.js"></script>

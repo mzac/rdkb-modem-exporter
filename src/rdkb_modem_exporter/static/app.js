@@ -2,7 +2,7 @@
 (function () {
   const $ = (id) => document.getElementById(id);
   const RANGES = [["1 h", 3600], ["6 h", 21600], ["24 h", 86400], ["7 d", 604800], ["30 d", 2592000]];
-  const state = { range: 86400, current: null, status: null, charts: [], sort: { ds: ["freq", 1], us: ["freq", 1] }, thresholds: null, lastOk: 0, focusLabel: null };
+  const state = { range: 86400, current: null, status: null, charts: [], sort: { ds: ["freq", 1], us: ["freq", 1] }, thresholds: null, lastOk: 0, focusLabel: null, tab: null, mode: localStorage.getItem("rdkb.hmode") === "all" ? "all" : "summary", hl: {}, chartsBuilt: false };
 
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -219,7 +219,7 @@
     const thead = el("thead"); thead.appendChild(tr); t.appendChild(thead);
     const tb = el("tbody");
     for (const r of rows) {
-      const row = el("tr");
+      const row = el("tr"); row.dataset.ch = r.channel_id;
       for (const c of cols) {
         const td = el("td", c.band ? r[c.band] || "na" : "");
         if (c.band) {
@@ -232,6 +232,7 @@
       tb.appendChild(row);
     }
     t.appendChild(tb);
+    applyHighlights();
   }
   const lock = (r) => (r.locked === null ? "?" : r.locked ? "Locked" : "Not locked");
   function renderTables() {
@@ -340,9 +341,13 @@
     box.appendChild(el("span", "muted", "Channels (click to highlight one in the downstream charts):"));
     series.forEach((s, i) => {
       const chip = el("button", "chip", s.label.replace(/ \(.*$/, "") + " " + (s.label.match(/\((.*)\)/) || ["", ""])[1]);
-      chip.type = "button"; chip.dataset.label = s.label; chip.setAttribute("aria-pressed", "false");
+      chip.type = "button"; chip.dataset.label = s.label; chip.dataset.key = s.key; chip.setAttribute("aria-pressed", "false");
       chip.style.setProperty("--c", colors[i]);
-      chip.addEventListener("click", () => { state.focusLabel = state.focusLabel === s.label ? null : s.label; applyFocus(); });
+      chip.addEventListener("click", () => {
+        state.focusLabel = state.focusLabel === s.label ? null : s.label;
+        if (state.focusLabel !== null && state.mode === "summary") { setMode("all"); return; }
+        applyFocus();
+      });
       box.appendChild(chip);
     });
   }
@@ -370,6 +375,7 @@
       cursor: { sync: { key: "rdkb" }, focus: { prox: 30 } },
       focus: { alpha: 0.15 },
       legend: { show: false },
+      bands: opts.bands,
       scales: { x: { time: true }, y: opts.asinh ? { distr: 4, asinh: 1, range: (u, lo, hi) => [0, Math.max(hi, 10)] } : {} },
       axes: [{ stroke: axis, grid: { stroke: grid }, space: 70, values: timeTicks },
         Object.assign({ stroke: axis, grid: { stroke: grid }, label: opts.unit || "", size: axisSize },
@@ -419,13 +425,16 @@
   function fromHistory(h) { return h.series.map((s) => ({ key: s.key, label: s.label, values: s.values })); }
   function chartNote(msg) { const n = $("chartsnote"); n.textContent = msg || ""; n.hidden = !msg; }
   async function loadCharts() {
+    if (state.tab !== "history") { state.chartsBuilt = false; return; }
+    state.chartsAt = Date.now();
     if (state.status && !state.status.config.history_enabled) { $("nohistory").hidden = false; $("ranges").hidden = true; return; }
     const end = Math.floor(Date.now() / 1000), rng = state.range;
     let data;
     try {
-      const metrics = ["ds_snr", "ds_power", "us_power", "errors_rate", "locked"];
+      const metrics = state.mode === "summary" ? ["summary_snr", "summary_ds_power", "summary_us_power", "errors_rate", "locked"] : ["ds_snr", "ds_power", "us_power", "errors_rate", "locked"];
       data = await Promise.all(metrics.map((m) => get("api/v1/history?metric=" + m + "&range=" + rng + "&end=" + end)));
       data.push(await get("api/v1/polls?range=" + rng));
+      if (state.mode === "summary") data.push(await get("api/v1/history?metric=ds_snr&range=" + rng + "&end=" + end));
     } catch (e) {
       if (e.status === 404) { $("nohistory").hidden = false; $("ranges").hidden = true; }
       else chartNote("Could not refresh the charts (" + e.message + "), showing the previous ones; retrying.");
@@ -436,15 +445,31 @@
     const L = refLines();
     const kindOf = {};
     for (const r of (state.current && state.current.downstream) || []) kindOf[r.channel_id] = r.kind;
-    const dsSeries = fromHistory(data[0]);
+    const dsSeries = fromHistory(state.mode === "summary" ? data[6] : data[0]);
     const order = dsSeries.map((s, i) => [freqOf(s.label), i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     const rank = {}; order.forEach(([, i], r) => { rank[i] = r; });
     const colors = dsSeries.map((s, i) => chanColor(rank[i], dsSeries.length));
     buildChannelLegend(dsSeries, colors);
     const dsLines = (h) => fromHistory(h).map((s, i) => Object.assign(s, { color: colors[i] || chanColor(i, h.series.length), dash: kindOf[s.key] === "ofdm" ? [6, 3] : undefined }));
-    addChart("Downstream SNR / MER (dB)", data[0].t, dsLines(data[0]), { unit: "dB", lines: L.ds_snr, summary: "pooled" });
-    addChart("Downstream power (dBmV)", data[1].t, dsLines(data[1]), { unit: "dBmV", lines: L.ds_power, summary: "pooled" });
-    addChart("Upstream power (dBmV)", data[2].t, fromHistory(data[2]).map((s, i) => Object.assign(s, { color: US_COLORS[i % US_COLORS.length] })), { unit: "dBmV", lines: L.us_power, summary: "pooled" });
+    const band = (h, color) => {
+      const [lo, av, hi] = fromHistory(h);
+      const rgba = isDark() ? "rgba(88,166,255," : "rgba(9,105,218,";
+      return [Object.assign(lo, { label: "Min", color: rgba + "0.45)", width: 1 }), Object.assign(av, { label: "Average", color, width: 2 }),
+        Object.assign(hi, { label: "Max", color: rgba + "0.45)", width: 1 })];
+    };
+    const summary = state.mode === "summary";
+    const fill = [{ series: [3, 1], fill: (isDark() ? "rgba(88,166,255," : "rgba(9,105,218,") + "0.16)" }];
+    const main = isDark() ? "#58a6ff" : "#0969da";
+    const us = fromHistory(data[2]).map((s, i) => Object.assign(s, { color: US_COLORS[i % US_COLORS.length] }));
+    if (summary) {
+      addChart("Downstream SNR / MER (dB)", data[0].t, band(data[0], main), { unit: "dB", lines: L.ds_snr, summary: "pooled", bands: fill, kind: "summary" });
+      addChart("Downstream power (dBmV)", data[1].t, band(data[1], main), { unit: "dBmV", lines: L.ds_power, summary: "pooled", bands: fill, kind: "summary" });
+      addChart("Upstream power (dBmV)", data[2].t, band(data[2], main), { unit: "dBmV", lines: L.us_power, summary: "pooled", bands: fill, kind: "summary" });
+    } else {
+      addChart("Downstream SNR / MER (dB)", data[0].t, dsLines(data[0]), { unit: "dB", lines: L.ds_snr, summary: "pooled" });
+      addChart("Downstream power (dBmV)", data[1].t, dsLines(data[1]), { unit: "dBmV", lines: L.ds_power, summary: "pooled" });
+      addChart("Upstream power (dBmV)", data[2].t, us, { unit: "dBmV", lines: L.us_power, summary: "pooled" });
+    }
     addChart("Codeword errors per minute", data[3].t, fromHistory(data[3]).map((s) => Object.assign(s, { color: NAMED[s.label],
       extra: s.label === "Uncorrectable" ? { points: { show: true, size: 6, fill: NAMED[s.label] } } : {} })), { unit: "per min", asinh: true, summary: "per-series", perMax: true, dec: 0 });
     addChart("Locked channels", data[4].t, fromHistory(data[4]).map((s) => Object.assign(s, { color: NAMED[s.label], extra: { paths: uPlot.paths.stepped({ align: 1 }) } })), { unit: "channels", summary: "per-series", dec: 0 });
@@ -453,7 +478,7 @@
       { label: "duration (s)", values: p.duration_s, color: "#1f6feb" },
       { label: "failed poll", values: p.ok.map((v, i) => (v === 0 ? p.duration_s[i] : null)), color: "#cf222e", extra: { width: 0, points: { show: true, size: 9, fill: "#cf222e" } } },
     ], { unit: "s", summary: "first" });
-    applyFocus();
+    applyPending(); applyFocus();
   }
   async function loadEvents() {
     const t = $("events"), note = $("eventsnote");
@@ -463,8 +488,9 @@
     const head = el("tr"); for (const h of ["Time", "Kind", "Detail"]) head.appendChild(el("th", "", h));
     const thead = el("thead"); thead.appendChild(head); t.appendChild(thead);
     const tb = el("tbody");
-    for (const e of ev) { const r = el("tr"); r.appendChild(el("td", "", stamp(e.ts))); r.appendChild(el("td", "", e.kind)); r.appendChild(el("td", "", e.detail)); tb.appendChild(r); }
+    for (const e of ev) { const r = el("tr"); r.dataset.t = e.ts; r.appendChild(el("td", "", stamp(e.ts))); r.appendChild(el("td", "", e.kind)); r.appendChild(el("td", "", e.detail)); tb.appendChild(r); }
     t.appendChild(tb);
+    applyHighlights();
   }
   async function loadLegend() {
     try { state.thresholds = await get("api/v1/thresholds"); } catch (e) { return; }
@@ -480,44 +506,142 @@
     t.appendChild(tb); $("legendnote").textContent = state.thresholds.note;
   }
 
+  /* ---------- system and about ---------- */
+  function dl(rows) {
+    const d = el("dl", "kv");
+    for (const [k, v] of rows) { if (v === null || v === undefined || v === "") continue; d.appendChild(el("dt", "", k)); d.appendChild(el("dd", "", v)); }
+    return d;
+  }
+  function renderSystem() {
+    const c = state.current, s = state.status, box = $("system");
+    box.replaceChildren();
+    if (!c || !s) return;
+    const m = c.modem || {}, p = s.poller, cfg = s.config, rq = p.requests || {};
+    const sec = (title, rows) => { const d = el("div", "sys"); d.appendChild(el("h2", "", title)); d.appendChild(dl(rows)); box.appendChild(d); };
+    sec("Modem", [["Vendor", m.vendor], ["Model", m.model], ["Product type", m.product_type], ["Firmware", m.firmware],
+      ["Internet", m.internet_status], ["Uptime", m.uptime_seconds != null ? dur(m.uptime_seconds) : null], ["WAN address", m.wan_ipv4]]);
+    const reqs = Object.entries(rq).filter(([, r]) => r.count).map(([k, r]) => k + " " + num(r.avg_s) + " s (" + r.count + ")").join(", ");
+    sec("Exporter", [["Version", "v" + s.version], ["Poll interval", cfg.poll_interval + " s"], ["Session", cfg.session_mode],
+      ["Last poll took", num(p.last_duration_s) + " s"], ["Polls ok / failed", p.scrapes.success + " / " + p.scrapes.error],
+      ["Logins", Object.entries(p.logins || {}).map(([k, v]) => k + " " + v).join(", ")], ["Requests (avg, count)", reqs],
+      ["Home Assistant (MQTT)", s.mqtt.enabled ? (s.mqtt.connected ? "connected" : "not connected") : "off"],
+      ["History", cfg.history_enabled ? "on, " + cfg.retention_days + " days" + (s.db && s.db.size_bytes ? ", " + (s.db.size_bytes / 1048576).toFixed(1) + " MB" : "") : "off"],
+      ["Web login", cfg.web_auth ? "on" : "off"]]);
+  }
+
+  /* ---------- tabs and hash routing ---------- */
+  const TABS = ["overview", "channels", "history", "events", "system", "about"];
+  function parseHash() {
+    const raw = location.hash.replace(/^#/, ""), [t, q] = raw.split("?");
+    return { tab: TABS.includes(t) ? t : "overview", params: new URLSearchParams(q || "") };
+  }
+  function applyHighlights() {
+    const h = state.hl || {};
+    for (const [id, attr, val] of [["ds", "ch", h.ch], ["us", "ch", h.ch], ["events", "t", h.t]])
+      for (const row of $(id).querySelectorAll("tbody tr")) row.classList.toggle("hl", val !== undefined && row.dataset[attr] === String(val));
+  }
+  function scrollHl() { const r = document.querySelector("tr.hl"); if (r && r.scrollIntoView) r.scrollIntoView({ block: "center" }); }
+  function chipForChannel(ch) { return [...$("chanlegend").children].find((x) => x.dataset && x.dataset.key === String(ch)); }
+  function showTab(tab, params) {
+    state.tab = tab;
+    for (const t of TABS) {
+      $("p-" + t).hidden = t !== tab;
+      const b = $("tab-" + t); b.setAttribute("aria-selected", t === tab ? "true" : "false"); b.tabIndex = t === tab ? 0 : -1;
+    }
+    state.hl = {};
+    if (params.get("ch")) state.hl.ch = params.get("ch");
+    if (params.get("t")) state.hl.t = params.get("t");
+    if (tab === "history") {
+      const r = Number(params.get("range"));
+      if (r && RANGES.some((x) => x[1] === r) && r !== state.range) setRange(r, false);
+      const ch = params.get("ch");
+      if (ch) {
+        if (state.mode !== "all") { state.mode = "all"; syncMode(); state.chartsBuilt = false; }
+        state.pendingCh = ch;
+      }
+      if (!state.chartsBuilt || Date.now() - (state.chartsAt || 0) > 60000) { state.chartsBuilt = true; loadCharts(); } else applyPending();
+    }
+    applyHighlights();
+    if (tab === "channels" || tab === "events") scrollHl();
+    if (tab === "system") renderSystem();
+  }
+  function applyPending() {
+    if (!state.pendingCh) return;
+    const chip = chipForChannel(state.pendingCh);
+    if (chip) { state.focusLabel = chip.dataset.label; applyFocus(); }
+    state.pendingCh = null;
+  }
+  function route() { const h = parseHash(); showTab(h.tab, h.params); }
+  function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
+  function buildTabs() {
+    const tabs = [...$("tabs").children];
+    tabs.forEach((b, i) => {
+      b.addEventListener("click", () => go("#" + b.dataset.tab));
+      b.addEventListener("keydown", (ev) => {
+        const k = { ArrowRight: 1, ArrowLeft: -1 }[ev.key];
+        let j = k ? (i + k + tabs.length) % tabs.length : ev.key === "Home" ? 0 : ev.key === "End" ? tabs.length - 1 : -1;
+        if (j < 0) return;
+        ev.preventDefault(); tabs[j].focus(); go("#" + tabs[j].dataset.tab);
+      });
+    });
+    window.addEventListener("hashchange", route);
+  }
+  function syncMode() {
+    for (const b of $("hmode").children) b.setAttribute("aria-pressed", b.dataset.mode === state.mode ? "true" : "false");
+    for (const b of $("hmode").children) b.className = b.dataset.mode === state.mode ? "on" : "";
+  }
+  function setMode(m) {
+    state.mode = m; localStorage.setItem("rdkb.hmode", m); syncMode();
+    if (m === "summary") state.focusLabel = null;
+    loadCharts();
+  }
+
   /* ---------- refresh ---------- */
   async function refreshLive() {
     try {
       const [c, s] = await Promise.all([get("api/v1/current"), get("api/v1/status")]);
       state.current = c; state.status = s; $("appdown").hidden = true;
-      renderHeader(); renderCards(); renderTables();
+      renderHeader(); renderCards(); renderTables(); $("say").textContent = state.assessed ? state.assessed.say : "";
+      if (state.tab === "system") renderSystem();
+      $("aboutver").textContent = "rdkb-modem-exporter v" + s.version;
+      if (window.RDKB && window.RDKB.onLive) window.RDKB.onLive(state);
     } catch (e) { $("appdown").hidden = false; }
   }
-  async function refreshSlow() { await Promise.all([loadCharts(), loadEvents()]); }
+  async function refreshSlow() { await Promise.all([loadCharts(), loadEvents()]); if (window.RDKB && window.RDKB.onSlow) window.RDKB.onSlow(state); }
+  function setRange(secs, reload) {
+    state.range = secs;
+    const box = $("ranges");
+    for (const x of box.children) { const on = Number(x.dataset.secs) === secs; x.className = on ? "on" : ""; x.setAttribute("aria-pressed", on ? "true" : "false"); }
+    if (reload !== false) loadCharts();
+  }
   function buildRanges() {
     const box = $("ranges");
     for (const [label, secs] of RANGES) {
-      const b = el("button", secs === state.range ? "on" : "", label);
-      b.type = "button"; b.setAttribute("aria-pressed", secs === state.range ? "true" : "false");
-      b.addEventListener("click", () => {
-        state.range = secs;
-        for (const x of box.children) { x.className = ""; x.setAttribute("aria-pressed", "false"); }
-        b.className = "on"; b.setAttribute("aria-pressed", "true"); loadCharts();
-      });
+      const b = el("button", "", label); b.dataset.secs = secs;
+      b.type = "button";
+      b.addEventListener("click", () => setRange(secs));
       box.appendChild(b);
     }
+    setRange(state.range, false);
+    for (const b of $("hmode").children) b.addEventListener("click", () => { if (state.mode !== b.dataset.mode) setMode(b.dataset.mode); });
+    syncMode();
   }
   function limitRanges() {
     const keep = state.status ? state.status.config.retention_days * 86400 : 2592000;
-    for (const b of $("ranges").children) {
-      const secs = RANGES.find((r) => r[0] === b.textContent)[1];
-      b.hidden = secs > keep;
-    }
+    for (const b of $("ranges").children) b.hidden = Number(b.dataset.secs) > keep;
   }
   async function init() {
-    buildRanges();
+    buildRanges(); buildTabs();
     const legend = loadLegend();
-    await refreshLive(); await legend; limitRanges(); await refreshSlow();
+    await refreshLive(); await legend; limitRanges();
+    route();
+    await refreshSlow();
     setInterval(() => { if (!document.hidden) tickAge(); }, 1000);
     setInterval(() => { if (!document.hidden) refreshLive(); }, 30000);
     setInterval(() => { if (!document.hidden) refreshSlow(); }, 300000);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshLive(); });
   }
-  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (state.charts.length) loadCharts(); });
+  window.RDKB = { state, go, get, el, num, int, mhz, dur, ago, stamp, glyph, sr, plural, bandWord, GLYPH, assess, isDark };
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (state.chartsBuilt) loadCharts(); if (window.RDKB.onScheme) window.RDKB.onScheme(); });
   init();
 })();

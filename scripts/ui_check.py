@@ -93,6 +93,64 @@ JS_PILL = """() => {
 }"""
 
 
+JS_TABS = """() => [...document.querySelectorAll('[role=tabpanel]')].filter((e) => !e.hidden).map((e) => e.id)"""
+JS_SIDEWAYS = (
+    """() => document.documentElement.scrollWidth > document.documentElement.clientWidth"""
+)
+JS_SERIES = """() => RDKB.state.charts.map((u) => [u.series.length, (u.bands || []).length])"""
+TABS = ("overview", "channels", "history", "events", "system", "about")
+
+
+def tab_checks(page, seen: list[str]) -> None:
+    for tab in TABS:
+        page.evaluate(f"location.hash = '#{tab}'")
+        page.wait_for_timeout(250)
+        shown = page.evaluate(JS_TABS)
+        if shown != [f"p-{tab}"]:
+            seen.append(f"#{tab}: visible tabpanels {shown}")
+        if page.evaluate(JS_SIDEWAYS):
+            seen.append(f"#{tab}: page scrolls sideways")
+    # keyboard: a tab is reachable and the arrow keys move between tabs
+    page.evaluate("location.hash = '#overview'")
+    page.focus("#tab-overview")
+    page.keyboard.press("ArrowRight")
+    page.wait_for_timeout(200)
+    if page.evaluate("location.hash") != "#channels":
+        seen.append("ArrowRight on the tab bar did not open Channels")
+    page.keyboard.press("End")
+    page.wait_for_timeout(200)
+    if page.evaluate("location.hash") != "#about":
+        seen.append("End on the tab bar did not open About")
+
+
+def history_checks(page, seen: list[str]) -> None:
+    page.evaluate("localStorage.removeItem('rdkb.hmode'); location.hash = '#history'")
+    page.wait_for_selector(".chart canvas", timeout=15000)
+    page.wait_for_timeout(500)
+    first = page.evaluate(JS_SERIES)[:3]
+    if any(n != 4 or b < 1 for n, b in first):
+        seen.append(
+            f"Summary mode: expected 3 series + a filled band in the first 3 charts, got {first}"
+        )
+    page.evaluate("location.hash = '#history?ch=12'")
+    page.wait_for_timeout(1500)
+    if (
+        page.evaluate(
+            "document.querySelector('.chip[data-key=\"12\"]')?.getAttribute('aria-pressed')"
+        )
+        != "true"
+    ):
+        seen.append("#history?ch=12 did not press the chip of channel 12")
+    if (
+        page.evaluate(
+            "document.querySelector('#hmode [data-mode=all]').getAttribute('aria-pressed')"
+        )
+        != "true"
+    ):
+        seen.append("#history?ch=12 did not switch to All channels")
+    page.evaluate("localStorage.removeItem('rdkb.hmode')")
+
+
 def check(url: str) -> list[str]:
     problems: list[str] = []
     with sync_playwright() as p:
@@ -122,7 +180,14 @@ def check(url: str) -> list[str]:
                     "document.addEventListener('securitypolicyviolation', e => console.error('CSP ' + e.violatedDirective))"
                 )
                 page.goto(url, wait_until="networkidle")
+                page.wait_for_selector("#pill", timeout=15000)
+                tab_checks(page, seen)
+                history_checks(page, seen)
+                page.evaluate("location.hash = '#history'")
                 page.wait_for_selector(".chart canvas", timeout=15000)
+                # all-channels mode is the one with 18 lines per chart
+                page.click("#hmode [data-mode=all]")
+                page.wait_for_timeout(700)
                 for label in ("1 h", "24 h", "7 d"):
                     page.click(f"#ranges button:text-is('{label}')")
                     page.wait_for_timeout(700)
@@ -134,13 +199,16 @@ def check(url: str) -> list[str]:
                     seen.extend(f"[{label}] {x}" for x in page.evaluate(JS_EQUAL_ROWS))
                     if label == "7 d" and page.evaluate(JS_RED) < 20:
                         seen.append("[7 d] the uncorrectable series is not visible")
-                seen.extend(page.evaluate(JS_TD_BORDER))
-                seen.extend(page.evaluate(JS_PILL))
                 page.click(".chip >> nth=3")  # highlight one channel: the lines must stay drawn
                 page.wait_for_timeout(300)
                 if min(page.evaluate(JS_COLOURED)) < 50:
                     seen.append("highlighting a channel wiped the charts")
                 page.click(".chip >> nth=3")
+                page.evaluate("localStorage.removeItem('rdkb.hmode'); location.hash = '#channels'")
+                page.wait_for_timeout(300)
+                seen.extend(page.evaluate(JS_TD_BORDER))
+                page.evaluate("location.hash = '#overview'")
+                seen.extend(page.evaluate(JS_PILL))
                 problems += [f"{tag}: {x}" for x in seen]
                 page.close()
         browser.close()
