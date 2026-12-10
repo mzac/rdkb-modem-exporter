@@ -1,0 +1,257 @@
+"""Configuration from environment variables (see README for the reference table)."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, fields
+from pathlib import Path
+from urllib.parse import urlsplit
+
+_TRUE = {"true", "1", "yes", "on"}
+_FALSE = {"false", "0", "no", "off"}
+MIN_POLL_INTERVAL = 60
+_SECRET_FIELDS = ("modem_password", "mqtt_password")
+
+
+class ConfigError(Exception):
+    """One or more invalid settings; ``errors`` has one line per problem."""
+
+    def __init__(self, errors: list[str]):
+        super().__init__("; ".join(errors))
+        self.errors = errors
+
+
+@dataclass(frozen=True)
+class Config:
+    modem_url: str = "http://10.0.0.1"
+    modem_username: str = "admin"
+    modem_password: str = ""
+    modem_tls_verify: bool = False
+    modem_timeout: int = 30
+    connect_timeout: int = 5
+    request_gap: float = 1.0
+    poll_jitter_pct: int = 10
+    backoff_max: int = 900
+    breaker_threshold: int = 3
+    login_min_interval: int = 300
+    config_warnings: tuple[str, ...] = ()
+    session_mode: str = "reuse"
+    poll_interval: int = 120
+    stale_after: int = 1800
+    listen_addr: str = "0.0.0.0"  # noqa: S104 - container default, the chart/compose decide exposure
+    listen_port: int = 8080
+    data_dir: str = "/data"
+    history_enabled: bool = True
+    retention_days: int = 30
+    db_max_mb: int = 256
+    expose_wan_ip: bool = True
+    debug_save_html: bool = False
+    log_level: str = "INFO"
+    log_format: str = "text"
+    mqtt_host: str = ""
+    mqtt_port: int = 1883
+    mqtt_username: str = ""
+    mqtt_password: str = ""
+    mqtt_tls: bool = False
+    mqtt_tls_insecure: bool = False
+    mqtt_discovery_prefix: str = "homeassistant"
+    device_name: str = "helix_modem"
+    mqtt_per_channel: str = "legacy"
+
+    @property
+    def mqtt_enabled(self) -> bool:
+        return bool(self.mqtt_host)
+
+    def redacted(self) -> dict[str, object]:
+        out: dict[str, object] = {}
+        for f in fields(self):
+            v = getattr(self, f.name)
+            if f.name in _SECRET_FIELDS:
+                v = "***" if v else ""
+            out[f.name] = v
+        return out
+
+    def __repr__(self) -> str:
+        return "Config(" + ", ".join(f"{k}={v!r}" for k, v in self.redacted().items()) + ")"
+
+    __str__ = __repr__
+
+    @classmethod
+    def from_env(cls, environ: Mapping[str, str], *, require_password: bool = True) -> Config:
+        errors: list[str] = []
+        env = {k: v for k, v in environ.items() if v is not None}
+
+        def get(name: str, default: str = "") -> str:
+            v = env.get(name)
+            return default if v is None or v.strip() == "" else v.strip()
+
+        def get_int(name: str, default: int, lo: int, hi: int) -> int:
+            raw = get(name)
+            if raw == "":
+                return default
+            try:
+                val = int(raw)
+            except ValueError:
+                errors.append(f"{name}: {raw!r} is not an integer")
+                return default
+            if not lo <= val <= hi:
+                errors.append(f"{name}: {val} is outside the range {lo}-{hi}")
+                return default
+            return val
+
+        def get_float(name: str, default: float, lo: float, hi: float) -> float:
+            raw = get(name)
+            if raw == "":
+                return default
+            try:
+                val = float(raw)
+            except ValueError:
+                errors.append(f"{name}: {raw!r} is not a number")
+                return default
+            if not lo <= val <= hi:
+                errors.append(f"{name}: {val} is outside the range {lo}-{hi}")
+                return default
+            return val
+
+        def get_bool(name: str, default: bool) -> bool:
+            raw = get(name)
+            if raw == "":
+                return default
+            low = raw.lower()
+            if low in _TRUE:
+                return True
+            if low in _FALSE:
+                return False
+            errors.append(f"{name}: {raw!r} is not a boolean (true/false/1/0/yes/no/on/off)")
+            return default
+
+        def get_enum(name: str, default: str, allowed: tuple[str, ...], lower: bool = True) -> str:
+            raw = get(name)
+            if raw == "":
+                return default
+            val = raw.lower() if lower else raw.upper()
+            if val not in allowed:
+                errors.append(f"{name}: {raw!r} is not one of {', '.join(allowed)}")
+                return default
+            return val
+
+        # Modem URL (MODEM_HOST is the 1.x name, used only when MODEM_URL is unset)
+        url = get("MODEM_URL")
+        if not url:
+            host = get("MODEM_HOST")
+            url = f"http://{host}" if host else "http://10.0.0.1"
+        url = url.rstrip("/")
+        try:
+            parts = urlsplit(url)
+            _ = parts.port
+        except ValueError:
+            parts = None
+        if (
+            parts is None
+            or parts.scheme not in ("http", "https")
+            or not parts.hostname
+            or parts.path not in ("", "/")
+            or parts.query
+            or parts.fragment
+            or parts.username
+            or parts.password
+        ):
+            errors.append(
+                f"MODEM_URL: {url!r} must look like http://host or https://host[:port] (no path)"
+            )
+            url = "http://10.0.0.1"
+
+        username = get("MODEM_USERNAME", "admin").lower()
+
+        # Password: env or file, never both
+        password = env.get("MODEM_PASSWORD", "")
+        pw_file = get("MODEM_PASSWORD_FILE")
+        if password and pw_file:
+            errors.append("MODEM_PASSWORD and MODEM_PASSWORD_FILE are both set: use one")
+        elif pw_file:
+            try:
+                password = Path(pw_file).read_text(encoding="utf-8").rstrip("\r\n")
+            except OSError as e:
+                errors.append(f"MODEM_PASSWORD_FILE: cannot read {pw_file!r}: {type(e).__name__}")
+        if require_password and not password and not any("MODEM_PASSWORD" in e for e in errors):
+            errors.append("MODEM_PASSWORD (or MODEM_PASSWORD_FILE) is required")
+
+        warnings: list[str] = []
+        poll = get_int("POLL_INTERVAL", 120, 1, 3600)
+        if poll < MIN_POLL_INTERVAL:
+            warnings.append(
+                f"POLL_INTERVAL={poll} is below the hard minimum, using {MIN_POLL_INTERVAL} s "
+                "(the modem's web UI is slow and single-threaded)"
+            )
+            poll = MIN_POLL_INTERVAL
+        backoff_max = get_int("MODEM_BACKOFF_MAX", 900, 60, 3600)
+        stale = get_int("STALE_AFTER", max(3 * poll, 2 * backoff_max), 1, 86400 * 7)
+
+        device = get("DEVICE_NAME", "helix_modem")
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", device):
+            errors.append(f"DEVICE_NAME: {device!r} must match [A-Za-z0-9_-]+")
+            device = "helix_modem"
+
+        tls = get_bool("MQTT_TLS", False)
+        tls_insecure = get_bool("MQTT_TLS_INSECURE", False)
+        if tls_insecure and not tls:
+            errors.append("MQTT_TLS_INSECURE needs MQTT_TLS=true")
+
+        cfg = cls(
+            modem_url=url,
+            modem_username=username,
+            modem_password=password,
+            modem_tls_verify=get_bool("MODEM_TLS_VERIFY", False),
+            modem_timeout=get_int("MODEM_TIMEOUT", 30, 5, 120),
+            connect_timeout=get_int("MODEM_CONNECT_TIMEOUT", 5, 1, 30),
+            request_gap=get_float("MODEM_REQUEST_GAP", 1.0, 0.0, 10.0),
+            poll_jitter_pct=get_int("POLL_JITTER", 10, 0, 50),
+            backoff_max=backoff_max,
+            breaker_threshold=get_int("MODEM_BREAKER_THRESHOLD", 3, 2, 20),
+            login_min_interval=get_int("MODEM_LOGIN_MIN_INTERVAL", 300, 0, 3600),
+            config_warnings=tuple(warnings),
+            session_mode=get_enum("MODEM_SESSION_MODE", "reuse", ("reuse", "per_poll")),
+            poll_interval=poll,
+            stale_after=stale,
+            listen_addr=get("LISTEN_ADDR", "0.0.0.0"),  # noqa: S104
+            listen_port=get_int("LISTEN_PORT", 8080, 1, 65535),
+            data_dir=get("DATA_DIR", "/data"),
+            history_enabled=get_bool("HISTORY_ENABLED", True),
+            retention_days=get_int("RETENTION_DAYS", 30, 1, 3650),
+            db_max_mb=get_int("DB_MAX_MB", 256, 16, 10240),
+            expose_wan_ip=get_bool("EXPOSE_WAN_IP", True),
+            debug_save_html=get_bool("DEBUG_SAVE_HTML", False),
+            log_level=get_enum("LOG_LEVEL", "INFO", ("DEBUG", "INFO", "WARNING", "ERROR"), False),
+            log_format=get_enum("LOG_FORMAT", "text", ("text", "json")),
+            mqtt_host=get("MQTT_HOST"),
+            mqtt_port=get_int("MQTT_PORT", 1883, 1, 65535),
+            mqtt_username=get("MQTT_USERNAME"),
+            mqtt_password=env.get("MQTT_PASSWORD", ""),
+            mqtt_tls=tls,
+            mqtt_tls_insecure=tls_insecure,
+            mqtt_discovery_prefix=get("MQTT_DISCOVERY_PREFIX", "homeassistant").strip("/"),
+            device_name=device,
+            mqtt_per_channel=get_enum("MQTT_PER_CHANNEL", "legacy", ("legacy", "all", "none")),
+        )
+        if errors:
+            raise ConfigError(errors)
+        return cfg
+
+    def public_dict(self) -> dict[str, object]:
+        """The config block shown by /api/v1/status (no secrets, no credentials)."""
+        return {
+            "modem_url": self.modem_url,
+            "poll_interval": self.poll_interval,
+            "stale_after": self.stale_after,
+            "poll_jitter_pct": self.poll_jitter_pct,
+            "request_gap": self.request_gap,
+            "backoff_max": self.backoff_max,
+            "breaker_threshold": self.breaker_threshold,
+            "session_mode": self.session_mode,
+            "history_enabled": self.history_enabled,
+            "retention_days": self.retention_days,
+            "db_max_mb": self.db_max_mb,
+            "mqtt_enabled": self.mqtt_enabled,
+            "expose_wan_ip": self.expose_wan_ip,
+        }
