@@ -50,6 +50,12 @@ def _parser() -> argparse.ArgumentParser:
     demo.add_argument("--interval", type=float, default=30, help="seconds between new readings")
     demo.add_argument("--data-dir", help="keep the SQLite history here (default: a temp dir)")
     demo.add_argument("--seed", type=int, default=7)
+    demo.add_argument(
+        "--scenario",
+        choices=("ok", "degraded", "outage", "first-poll", "router", "unknown"),
+        default="ok",
+        help="what the live readings show (default ok): for trying the UI's other states",
+    )
     sub.add_parser("version", help="print the version")
     return p
 
@@ -172,6 +178,7 @@ def main(argv: Sequence[str] | None = None, environ: Mapping[str, str] | None = 
             return run_demo(
                 environ, port=args.port, addr=args.addr, days=args.days,
                 interval=args.interval, data_dir=args.data_dir, seed=args.seed,
+                scenario=args.scenario,
             )  # fmt: skip
         except ConfigError as e:
             for line in e.errors:

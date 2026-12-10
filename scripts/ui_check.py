@@ -123,6 +123,54 @@ def tab_checks(page, seen: list[str]) -> None:
         seen.append("End on the tab bar did not open About")
 
 
+JS_OV_OVERLAP = """() => {
+  const out = [];
+  for (const svg of document.querySelectorAll('#overview svg')) {
+    const t = [...svg.querySelectorAll('text.tk')].map((e) => [e.textContent, e.getBoundingClientRect()]);
+    for (let i = 0; i < t.length; i++) for (let j = i + 1; j < t.length; j++) {
+      const a = t[i][1], b = t[j][1];
+      if (a.width && b.width && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1)
+        out.push('tick labels overlap: ' + t[i][0] + ' / ' + t[j][0]);
+    }
+    const r = svg.getBoundingClientRect();
+    for (const e of svg.querySelectorAll('text')) { const b = e.getBoundingClientRect();
+      if (b.width && (b.left < r.left - 1 || b.right > r.right + 1)) out.push('text outside its svg: ' + e.textContent); }
+  }
+  return out.slice(0, 5);
+}"""
+
+
+def overview_checks(page, seen: list[str]) -> None:
+    page.evaluate("location.hash = '#overview'")
+    page.wait_for_selector("#gauges .gauge", timeout=15000)
+    page.wait_for_selector("#spectrum .bar", timeout=15000)
+    page.wait_for_timeout(300)
+    if page.locator("#gauges .gauge").count() < 4:
+        seen.append("Overview: fewer than 4 gauges")
+    if page.locator("#spectrum .bar").count() < 10:
+        seen.append("Overview: spectrum has fewer than 10 bars")
+    seen.extend("Overview: " + x for x in page.evaluate(JS_OV_OVERLAP))
+    if page.evaluate(JS_SIDEWAYS):
+        seen.append("Overview scrolls sideways")
+    for mode in ("snr", "errors", "power"):
+        page.click(f"#specmodes [data-mode={mode}]")
+        page.wait_for_timeout(150)
+        if page.locator("#spectrum .bar").count() < 10:
+            seen.append(f"Overview: spectrum empty in {mode} mode")
+        seen.extend(f"Overview {mode}: " + x for x in page.evaluate(JS_OV_OVERLAP))
+    page.focus("#spectrum svg")
+    before = page.inner_text("#specread")
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("ArrowRight")
+    if page.inner_text("#specread") == before:
+        seen.append("Overview: ArrowRight did not move the spectrum selection")
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(200)
+    if not page.evaluate("location.hash").startswith(("#history", "#channels")):
+        seen.append("Overview: Enter on a spectrum bar did not open its channel")
+    page.evaluate("location.hash = '#overview'")
+
+
 def history_checks(page, seen: list[str]) -> None:
     page.evaluate("localStorage.removeItem('rdkb.hmode'); location.hash = '#history'")
     page.wait_for_selector(".chart canvas", timeout=15000)
@@ -182,6 +230,7 @@ def check(url: str) -> list[str]:
                 page.goto(url, wait_until="networkidle")
                 page.wait_for_selector("#pill", timeout=15000)
                 tab_checks(page, seen)
+                overview_checks(page, seen)
                 history_checks(page, seen)
                 page.evaluate("location.hash = '#history'")
                 page.wait_for_selector(".chart canvas", timeout=15000)

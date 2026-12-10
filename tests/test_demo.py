@@ -85,3 +85,17 @@ def test_demo_subcommand_is_registered(capsys):
     with pytest.raises(SystemExit):
         main(["demo", "--help"], {})
     assert "synthetic" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "scenario", ["ok", "degraded", "outage", "first-poll", "router", "unknown"]
+)
+def test_scenarios_are_known_and_step(scenario):
+    from rdkb_modem_exporter.demo import DemoModem
+
+    assert scenario in DemoModem.SCENARIOS
+    m = DemoModem(1_000_000, 1, 7, scenario)
+    res = m.step(1_000_000 + 86400, dt=30)
+    assert res.ok and res.snapshot
+    if scenario == "router":
+        assert res.snapshot.info.bridge_mode is False

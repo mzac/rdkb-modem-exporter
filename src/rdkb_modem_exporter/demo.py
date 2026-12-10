@@ -9,6 +9,7 @@ made up: documentation-range WAN address (203.0.113.0/24), no real identifiers.
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import math
 import random
@@ -62,7 +63,10 @@ class DemoModem:
     (4 polls without an answer, counters restart, one channel locks late).
     """
 
-    def __init__(self, start: float, days: float, seed: int = 7):
+    SCENARIOS = ("ok", "degraded", "outage", "first-poll", "router", "unknown")
+
+    def __init__(self, start: float, days: float, seed: int = 7, scenario: str = "ok"):
+        self.scenario = scenario
         self.rng = random.Random(seed)  # noqa: S311 - demo data, not security
         self.start = start
         self.end = start + days * 86400
@@ -81,6 +85,30 @@ class DemoModem:
             for cid in self._ds_ids()
         }  # unerrored, corrected, uncorrectable
         self._late_lock = 0
+
+    def _scenario(self, info, ds, us):
+        """Live readings of the non-default scenarios (the generated history stays the same)."""
+        rep = dataclasses.replace
+        sc = self.scenario
+        if sc == "degraded":
+            for i, c in enumerate(ds):
+                if c.channel_id == 14:
+                    ds[i] = rep(c, power_dbmv=-11.2)
+                if c.channel_id in (3, 4):
+                    ds[i] = rep(c, snr_db=31.6)
+            us[2] = rep(us[2], power_dbmv=52.8)
+        elif sc == "router":
+            info = rep(info, bridge_mode=False, dhcp_lease_remaining_s=None)
+        elif sc == "unknown":
+            info = ModemInfo(
+                internet_status=info.internet_status,
+                internet_up=info.internet_up,
+                uptime_text=info.uptime_text,
+                uptime_seconds=info.uptime_seconds,
+            )
+            ds = [rep(c, kind="unknown", modulation="") for c in ds]
+            us = [rep(c, kind="unknown", modulation="") for c in us]
+        return info, ds, us
 
     @staticmethod
     def _ds_ids():
@@ -196,6 +224,8 @@ class DemoModem:
             bridge_mode=True,
             local_time=ts - 5 * 3600,
         )
+        if not history:
+            info, ds, us = self._scenario(info, ds, us)
         snap = Snapshot(ts, info, tuple(ds), tuple(us))
         dur = round(rng.uniform(3.6, 5.4) + (3 if burst else 0), 2)
         self.last_ts = ts
@@ -237,6 +267,7 @@ def run_demo(
     interval: float = 30,
     data_dir: str | None = None,
     seed: int = 7,
+    scenario: str = "ok",
     ready: threading.Event | None = None,
     stop: threading.Event | None = None,
 ) -> int:
@@ -259,11 +290,11 @@ def run_demo(
     cfg = Config.from_env(env)
     now = time.time()
     start = (now - days * 86400) // HISTORY_STEP * HISTORY_STEP
-    modem = DemoModem(start, days, seed)
+    modem = DemoModem(start, days, seed, scenario)
     modem.end = start + (now - start) // HISTORY_STEP * HISTORY_STEP  # history ends "now"
     seed_store = Storage(data_dir, retention_days=cfg.retention_days, db_max_mb=cfg.db_max_mb)
     seed_store.open()
-    last = backfill(seed_store, modem)
+    last = None if scenario == "first-poll" else backfill(seed_store, modem)
     seed_store.close()
 
     app = App(cfg, client=_NullClient(), run_poller=False)
@@ -281,7 +312,13 @@ def run_demo(
     def live() -> None:
         while not stop.is_set():
             ts = time.time()
+            if scenario == "first-poll":
+                state.beat()
+                stop.wait(interval)
+                continue
             res = modem.step(ts, dt=interval)
+            if scenario == "outage":
+                res = PollResult(ts, False, "timeout", "modem not answering", 30.0)
             events = app.storage.record(res)
             state.update(res)
             state.add_events([(k, severity_of(k, d)) for k, d in events])

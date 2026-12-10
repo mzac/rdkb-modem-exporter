@@ -32,7 +32,18 @@
 
   <section id="p-overview" role="tabpanel" aria-labelledby="tab-overview">
     <p id="say" class="say" aria-live="polite"></p>
-    <div id="overview"></div>
+    <div id="overview">
+      <section class="ov-card" aria-labelledby="h-gauges"><h2 id="h-gauges">Signal health</h2><div id="gauges" class="gauges"></div></section>
+      <section class="ov-card" aria-labelledby="h-spec"><h2 id="h-spec">Channels by frequency</h2>
+        <div id="specmodes" class="seg" role="group" aria-label="Spectrum measure">
+          <button type="button" data-mode="power" aria-pressed="true">Power</button>
+          <button type="button" data-mode="snr" aria-pressed="false">SNR</button>
+          <button type="button" data-mode="errors" aria-pressed="false">Errors</button>
+        </div>
+        <div id="spectrum" class="spectrum"></div>
+        <p id="specread" class="muted specread" aria-live="off"></p><p id="specnote" class="muted"></p>
+      </section>
+    </div>
     <section id="cards" class="cards"></section>
   </section>
 
@@ -80,5 +91,6 @@
 
   <script src="static/vendor/uPlot.iife.min.js"></script>
   <script src="static/app.js"></script>
+  <script src="static/overview.js"></script>
 </body>
 </html>

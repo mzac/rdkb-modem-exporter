@@ -90,3 +90,37 @@ tr.hl td { outline: 2px solid var(--fg); outline-offset: -2px; }
 .sys { margin-bottom: 8px; }
 body.stale .card, body.stale .cards { opacity: .55; }
 section[hidden] { display: none; }
+
+/* Overview: gauges and spectrum */
+#overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 12px; margin: 8px 0; }
+.ov-card { border: 1px solid var(--na); border-radius: 8px; padding: 10px 12px; min-width: 0; position: relative; }
+.ov-card h2 { margin: 0 0 8px; font-size: 1rem; }
+.gauges { display: grid; gap: 10px; }
+.gauge { cursor: pointer; border: 0; position: relative; }
+.gh { display: flex; justify-content: space-between; gap: 8px; font-size: .85rem; }
+.gt { font-weight: 600; } .gv { font-variant-numeric: tabular-nums; }
+.gs, .spec { display: block; max-width: 100%; overflow: hidden; }
+.gs .z, .spec .z { opacity: .55; }
+.z.good { fill: var(--good-bg); stroke: none; } .z.marginal { fill: var(--marginal-bg); } .z.bad { fill: var(--bad-bg); } .z.na { fill: var(--na-bg); }
+.gs .z.good { fill: var(--good); } .gs .z.marginal { fill: var(--marginal); } .gs .z.bad { fill: var(--bad); }
+.gs .z { opacity: .35; }
+.span { stroke: var(--fg, currentColor); stroke-width: 1; }
+.span.good { fill: var(--good); } .span.marginal { fill: var(--marginal); } .span.bad { fill: var(--bad); } .span.na { fill: var(--na); }
+.avg { stroke: currentColor; stroke-width: 2; }
+.tk, .pt, .nodata, .clip, .cap, .prim { font-size: 10px; fill: currentColor; }
+.pt { font-weight: 700; letter-spacing: .05em; } .nodata { fill: var(--na); }
+.spec .bar .fill { stroke: currentColor; stroke-width: 1; }
+.spec .bar.good .fill { fill: var(--good); } .spec .bar.marginal .fill { fill: var(--marginal); }
+.spec .bar.bad .fill { fill: var(--bad); } .spec .bar.na .fill { fill: var(--na); }
+.spec .bar .fill.empty { fill: none; stroke-dasharray: 2 2; }
+.spec .bar.nolock .fill { fill: none; stroke-dasharray: 3 2; }
+.spec .bar .fill.hatch { opacity: .6; stroke-dasharray: 4 2; }
+.spec .bar.on .fill { stroke-width: 3; }
+.spec .unc { fill: var(--bad); stroke: currentColor; }
+.spec .topdash, .spec .otick { stroke: currentColor; stroke-width: 1.5; }
+.spec:focus-visible, .gauge:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+.seg { display: inline-flex; gap: 4px; margin-bottom: 6px; }
+.seg button { border: 1px solid var(--na); background: transparent; color: inherit; border-radius: 6px; padding: 2px 10px; cursor: pointer; }
+.seg button[aria-pressed="true"] { border-color: var(--good); font-weight: 700; }
+.seg button[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+.specread { min-height: 2.4em; font-size: .85rem; }
