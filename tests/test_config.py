@@ -69,6 +69,13 @@ def test_invalid_values_are_named(key, val):
     assert any(key in e for e in ei.value.errors)
 
 
+def test_modem_url_with_credentials_is_not_echoed():
+    with pytest.raises(ConfigError) as ei:
+        Config.from_env(env(MODEM_URL="http://admin:Hunter2-Canary@10.0.0.1"))
+    text = " ".join(ei.value.errors) + str(ei.value)
+    assert "MODEM_URL" in text and "Hunter2-Canary" not in text and "admin:" not in text
+
+
 def test_poll_interval_clamped_with_warning():
     c = Config.from_env(env(POLL_INTERVAL=30))
     assert c.poll_interval == 60

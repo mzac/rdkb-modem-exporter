@@ -159,9 +159,17 @@ class Config:
             or parts.username
             or parts.password
         ):
-            errors.append(
-                f"MODEM_URL: {url!r} must look like http://host or https://host[:port] (no path)"
-            )
+            if parts is not None and (parts.username or parts.password):
+                # never echo it: the URL holds credentials
+                errors.append(
+                    "MODEM_URL: must not contain a user name or password "
+                    "(use MODEM_USERNAME and MODEM_PASSWORD)"
+                )
+            else:
+                errors.append(
+                    f"MODEM_URL: {url!r} must look like http://host or https://host[:port] "
+                    "(no path)"
+                )
             url = "http://10.0.0.1"
 
         username = get("MODEM_USERNAME", "admin").lower()

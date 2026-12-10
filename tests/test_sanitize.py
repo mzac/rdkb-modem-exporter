@@ -7,7 +7,16 @@ from rdkb_modem_exporter.sanitize import SanitizeAbort, sanitize_html
 PAGE = """<html><body>
 <script>var tok = "TOKEN-12345"; // S3cr3t-Pa55-Canary</script>
 <form><input type="password" name="p" value="hunter22"><input type="hidden" name="h" value="abc">
-<input type="text" name="t" value="keep"></form>
+<input type="text" name="ssid" value="MyHomeWifi-Canary"><input type="submit" value="Save">
+<textarea name="notes">wifi key TextareaSecret</textarea></form>
+<!-- debug: admin password CommentSecret -->
+<div class="form-row" onclick="x('OnClickSecret')" data-key="DataAttrSecret" title="TitleSecret">
+<label>Network Key:</label><span class="value">UnlabelledValueSecret</span></div>
+<span class="value">LooseValueSecret</span>
+<div class="form-row"><span class="readonlyLabel">Internet:</span><span class="value">Active</span>
+<span class="value">SecondValueSecret</span></div>
+<table><tr><td><b>Key</b></td><td><span class="readonlyLabel">Vendor:</span></td>
+<td><span class="value">TableValueSecret</span></td></tr></table>
 <div class="form-row"><span class="readonlyLabel">Internet:</span><span class="value">Active</span></div>
 <div class="form-row"><span class="readonlyLabel">WPS PIN:</span><span class="value">51693855</span></div>
 <div class="form-row"><span class="readonlyLabel">Serial Number:</span><span class="value">SN123456</span></div>
@@ -39,7 +48,24 @@ def test_network_rules():
 def test_inputs_and_scripts():
     out, _ = sanitize_html(PAGE)
     assert "hunter22" not in out and "TOKEN-12345" not in out and 'value="abc"' not in out
-    assert 'value="keep"' in out
+    assert "MyHomeWifi-Canary" not in out and "TextareaSecret" not in out
+    assert 'value="Save"' in out  # buttons keep their caption
+
+
+@pytest.mark.parametrize(
+    "secret",
+    ["UnlabelledValueSecret", "LooseValueSecret", "SecondValueSecret", "TableValueSecret",
+     "CommentSecret", "OnClickSecret", "DataAttrSecret", "TitleSecret"],
+)  # fmt: skip
+def test_allowlist_has_no_holes(secret):
+    out, _ = sanitize_html(PAGE)
+    assert secret not in out
+
+
+def test_sanitizing_is_idempotent():
+    once, _ = sanitize_html(PAGE)
+    twice, _ = sanitize_html(once)
+    assert once == twice
 
 
 def test_abort_when_secret_remains():
@@ -65,4 +91,5 @@ def test_real_fixture_is_stable(tmp_path):
     p = Path(__file__).parent / "fixtures" / "real" / "prod_24.2_PD.html"
     html = p.read_text(encoding="utf-8")
     out, _ = sanitize_html(html)
+    assert out == html  # the committed fixture is the sanitizer's own output
     assert parse_network_setup(out).downstream == parse_network_setup(html).downstream

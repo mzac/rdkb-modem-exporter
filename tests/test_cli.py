@@ -53,3 +53,27 @@ def test_healthcheck_fails_when_nothing_listens():
 def test_serve_config_error_exit_2(capsys):
     assert main(["serve"], {"POLL_INTERVAL": "abc", "MODEM_PASSWORD": "x"}) == 2
     assert "POLL_INTERVAL" in capsys.readouterr().err
+
+
+def test_capture_raw_file_is_owner_only(tmp_path, monkeypatch):
+    import stat
+
+    from rdkb_modem_exporter import cli
+
+    class FakeClient:
+        def __init__(self, cfg):
+            pass
+
+        def fetch_stats_html(self):
+            return "<html>raw</html>", True
+
+        def logout(self):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(cli, "ModemClient", FakeClient)
+    out = tmp_path / "page.html"
+    assert main(["capture", "--raw", "--out", str(out)], {"MODEM_PASSWORD": "x"}) == 0
+    assert stat.S_IMODE(out.stat().st_mode) == 0o600
