@@ -126,7 +126,7 @@ issue with it and your model and firmware. Details: `docs/fixtures.md`.
 ## Development
 
 ```sh
-pip install --require-hashes -r requirements.txt && pip install pytest pytest-cov ruff
+pip install --require-hashes -r requirements-dev.txt
 pip install --no-deps -e . && ruff check . && ruff format --check . && pytest -q
 scripts/check-sync.sh   # versions and the copied dashboards/rules agree
 ```

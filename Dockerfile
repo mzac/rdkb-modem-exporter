@@ -6,16 +6,15 @@ COPY requirements.txt /src/
 RUN /venv/bin/pip install --require-hashes -r /src/requirements.txt
 COPY pyproject.toml README.md LICENSE /src/
 COPY src /src/src
-RUN /venv/bin/pip install --no-deps /src
+RUN /venv/bin/pip install --no-deps /src \
+ && /venv/bin/pip uninstall -y pip
 
 FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
-ARG VERSION=0.0.0 REVISION=unknown CREATED=unknown
+# version, revision and created labels are set by docker/metadata-action at release time
 LABEL org.opencontainers.image.title="rdkb-modem-exporter" \
-      org.opencontainers.image.description="Prometheus exporter, web UI and Home Assistant MQTT bridge for RDK-B cable gateways (Videotron Helix XB7, Xfinity, Rogers, Cox)" \
+      org.opencontainers.image.description="Prometheus exporter, web UI and Home Assistant (MQTT) bridge for RDK-B cable gateways (Xfinity, Rogers, Cox, Shaw, Videotron XB6/XB7/XB8)" \
       org.opencontainers.image.source="https://github.com/mzac/rdkb-modem-exporter" \
-      org.opencontainers.image.licenses="MIT" \
-      org.opencontainers.image.version="$VERSION" org.opencontainers.image.revision="$REVISION" \
-      org.opencontainers.image.created="$CREATED"
+      org.opencontainers.image.licenses="MIT"
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PATH=/venv/bin:$PATH DATA_DIR=/data
 RUN groupadd -g 10001 rdkb && useradd -u 10001 -g 10001 -M -d /nonexistent -s /usr/sbin/nologin rdkb \
  && mkdir /data && chown 10001:10001 /data
