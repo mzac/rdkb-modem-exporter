@@ -83,6 +83,7 @@ REASONS = (
     "timeout",
     "http_error",
     "login_rejected",
+    "session_expired",
     "unexpected_page",
     "parse_error",
     "internal",

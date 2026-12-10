@@ -66,7 +66,12 @@ class Poller:
         try:
             self.next_poll = self.clock()
             while not self.stop.is_set():
-                self.step()
+                try:
+                    self.step()
+                except Exception:  # noqa: BLE001 - the thread must never die (Docker
+                    # does not restart an unhealthy container: it would serve stale data)
+                    log.exception("poller error")
+                    self._wait(SLICE)
         finally:
             self.state.set_poller_alive(False)
 

@@ -240,3 +240,21 @@ def test_build_current_stale_flag():
     assert api.build_current(snap, 1000.0, 360)["stale"] is True
     assert api.build_current(snap, 200.0, 360)["stale"] is False
     assert api.build_current(None, 1.0, 1)["ts"] is None
+
+
+def test_heartbeat_max_age_follows_the_request_timeouts(tmp_path):
+    from rdkb_modem_exporter.httpd import heartbeat_max_age
+
+    assert heartbeat_max_age(make_cfg(tmp_path)) == 120  # defaults: 5 + 30 + 60 < 120
+    assert heartbeat_max_age(make_cfg(tmp_path, MODEM_TIMEOUT=120)) == 185
+
+
+def test_every_modem_request_beats_the_heartbeat(tmp_path):
+    from rdkb_modem_exporter.app import App
+
+    now = [1000.0]
+    app = App(make_cfg(tmp_path, HISTORY_ENABLED="false"), clock=lambda: now[0], run_poller=False)
+    now[0] = 1500.0
+    app.client.observer("stats", 25.0, False)
+    v = app.state.view()
+    assert v.heartbeat == 1500.0 and v.requests["stats"]["count"] == 1

@@ -15,7 +15,7 @@ Channels: `downstream_{snr_db,power_dbmv,frequency_hertz,locked,channel_info}`,
 `downstream_channels(_locked)`, `upstream_channels(_locked)`, `internet_up`, `info{model,firmware,hardware_version}`.
 The WAN IP is never a metric.
 
-Reasons for failed polls: unreachable, timeout, http_error, login_rejected, unexpected_page, parse_error, internal.
+Reasons for failed polls: unreachable, timeout, http_error, login_rejected, session_expired, unexpected_page, parse_error, internal.
 
 ## Measured on a Videotron CGM4331COM (Prod_24.2_PD)
 

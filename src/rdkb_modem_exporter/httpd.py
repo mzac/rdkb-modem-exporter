@@ -21,7 +21,15 @@ from rdkb_modem_exporter.state import State
 
 log = logging.getLogger(__name__)
 
-HEARTBEAT_MAX_AGE = 120
+HEARTBEAT_MIN_AGE = 120
+
+
+def heartbeat_max_age(cfg: Config) -> float:
+    """The poller beats between polls and after every modem request, so the longest silence
+    is one request (connect + read timeout) plus the gap before it."""
+    return max(HEARTBEAT_MIN_AGE, cfg.connect_timeout + cfg.modem_timeout + cfg.request_gap + 60)
+
+
 _TYPES = {
     ".html": "text/html; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
@@ -141,7 +149,7 @@ class Handler(BaseHTTPRequestHandler):
     # -- routing -----------------------------------------------------------------------
     def _healthy(self) -> bool:
         v = self.ctx.state.view()
-        return v.poller_alive and self.ctx.clock() - v.heartbeat < HEARTBEAT_MAX_AGE
+        return v.poller_alive and self.ctx.clock() - v.heartbeat < heartbeat_max_age(self.ctx.cfg)
 
     def _route(self, head: bool):
         ctx = self.ctx

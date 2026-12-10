@@ -53,14 +53,20 @@ def test_end_to_end(tmp_path, modem, caplog):
         # session reuse: no second login
         app.poller.poll_once()
         assert modem.posts == 1 and modem.gets == 2
-        # the modem forgets the session: exactly one re-login
+        # the modem forgets the session inside MODEM_LOGIN_MIN_INTERVAL: no new login
         modem.expire_session()
+        r = app.poller.poll_once()
+        assert not r.ok and r.reason == "session_expired"
+        assert modem.posts == 1 and modem.gets == 3
+        # once the interval has passed: exactly one re-login
+        app.client.last_login_attempt -= 3600
         assert app.poller.poll_once().ok
-        assert modem.posts == 2 and modem.gets == 4
+        assert modem.posts == 2 and modem.gets == 4  # session was dropped: login, then GET
 
         # wrong password from now on: login_rejected, then NO requests while backing off
         modem.reject = True
         modem.expire_session()
+        app.client.last_login_attempt -= 3600
         r = app.poller.poll_once()
         assert not r.ok and r.reason == "login_rejected"
         posts = modem.posts
