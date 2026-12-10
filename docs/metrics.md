@@ -19,5 +19,6 @@ Reasons for failed polls: unreachable, timeout, http_error, login_rejected, unex
 
 ## Measured on a Videotron CGM4331COM (Prod_24.2_PD)
 
-See `IMPLEMENTATION_NOTES.md`/CHANGELOG for the figures taken during development: login about
-1.3 s, status page about 4.6 s, first poll about 7 s, reused-session polls 4.4-5.4 s.
+Login about 1.3 s, status page about 4.6 s (4.4-5.4 s), first poll about 7 s. A session
+stayed valid after 605 s idle (no expiry seen up to that point), so the default 120 s poll
+never needs a keep-alive: `MODEM_KEEPALIVE` is off by default.
