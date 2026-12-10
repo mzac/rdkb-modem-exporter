@@ -281,6 +281,10 @@ firmware and ISP. Details: [docs/fixtures.md](docs/fixtures.md) and [CONTRIBUTIN
 
 Report vulnerabilities privately: [SECURITY.md](SECURITY.md).
 
+**Publishing note (maintainers):** both GHCR packages, `rdkb-modem-exporter` and
+`charts/rdkb-modem-exporter`, must be made public after the first release, or pulls need
+credentials. See [RELEASING.md](RELEASING.md).
+
 ## Development
 
 ```sh
