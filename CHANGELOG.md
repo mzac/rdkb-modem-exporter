@@ -1,24 +1,45 @@
 # Changelog
 
-## [2.0.0]
+All notable changes. Versions follow [Semantic Versioning](https://semver.org/).
 
-Complete rewrite. Renamed from `helix_modem_stats` to `rdkb-modem-exporter`.
+## [2.0.0] - unreleased
+
+Complete rewrite. The project is renamed from `helix_modem_stats` to **`rdkb-modem-exporter`**
+(the GitHub repository redirects). Upgrade steps: [docs/upgrading.md](docs/upgrading.md).
 
 ### Breaking
-* **Metric prefix is now `rdkb_modem_`** (was `helix_modem_`). Update dashboards and alerts;
-  new ones ship in `charts/rdkb-modem-exporter` and `deploy/`.
-* **MQTT is off unless `MQTT_HOST` is set.**
-* The database file is `modem.db` in `DATA_DIR`.
-* Poll interval below 60 s is clamped to 60 with a warning.
-* The Python module and console script are `rdkb_modem_exporter` / `rdkb-modem-exporter`; the
-  1.x `helix_scraper.py` and `mqtt_publisher.py` are gone.
-* Home Assistant: topics, `DEVICE_NAME` default and `unique_id`s are unchanged. State topics are
-  no longer retained (`expire_after` is set instead).
+* **MQTT is off unless `MQTT_HOST` is set.** 1.x always published and defaulted `MQTT_HOST` to
+  `localhost`.
+* **Default `POLL_INTERVAL` is 120 s** (1.x: 300). Values below 60 are raised to 60 with a warning.
+  Set `POLL_INTERVAL=300` to keep the old load on the modem.
+* **Command-line flags `--password` / `--host` are gone**: configuration is by environment variables
+  only (`MODEM_PASSWORD` or `MODEM_PASSWORD_FILE`), so no password appears in a process list.
+  `MODEM_HOST` still works as a fallback for `MODEM_URL`.
+* **Docker:** 1.x built the image locally (`build: .`, service `helix-modem-stats`). 2.x pulls
+  `ghcr.io/mzac/rdkb-modem-exporter`; the new `compose.yml` replaces the old one.
+* **Unknown values are `null`, not 0** (MQTT state, API). Home Assistant shows them as unknown
+  instead of a false 0.
+* **The primary downstream channel has no codeword counters** on CGM4331COM Prod_24.2_PD: the
+  firmware repeats another channel's counters in its column, which 1.x added twice to the totals.
+  `total_uncorrectable` / `total_correctable` are therefore lower (and correct).
+* Home Assistant state topics are no longer retained; every entity has `expire_after`. The 1.x
+  retained state topics are cleared once at start.
+* The 1.x scripts `helix_scraper.py` and `mqtt_publisher.py` are replaced by the
+  `rdkb-modem-exporter` command (Python package `rdkb_modem_exporter`).
+* Home Assistant device title: now read from the modem (e.g. `Technicolor CGM4331COM (XB7)`);
+  set `MQTT_DEVICE_LABEL="Videotron Helix Modem"` to keep the 1.x title. Entity ids, unique ids and
+  history are unchanged.
 
 ### Added
-* Tolerant parser (row-based, malformed-HTML safe), model and firmware in `info`.
-* Session reuse, per-poll mode, request gap, jitter, exponential backoff,
-  circuit breaker, login rate limit, request-duration histogram.
-* SQLite history, web UI with uPlot charts, JSON API, `/healthz`, `/readyz`.
-* `once`, `capture` (sanitizing), `healthcheck` subcommands.
-* Hardened image (non-root, read-only), Helm chart, kustomize manifests, alert rules, Grafana dashboard.
+* **Prometheus metrics** (`/metrics`, prefix `rdkb_modem_`; 1.x had none), alert rules for
+  Prometheus / VictoriaMetrics and a Grafana dashboard.
+* Web UI with history charts (uPlot, SQLite history), JSON API, `/healthz`, `/readyz`.
+* Tolerant parser (row-based, malformed-HTML safe; vendor, model, product type, firmware),
+  32-bit counter wrap handling, detection of the firmware's duplicated error counters.
+* Gentle polling: session reuse (one login per run), login rate limit, request gap, jitter,
+  exponential backoff with a slow-poll breaker, rejected-login backoff, request-duration histogram.
+* Home Assistant: new sensors (uptime, channel counts, 1 h error counts, signal quality,
+  *Modem Reachable*), per-channel sensors (`MQTT_PER_CHANNEL`), device info from the modem.
+* `once`, `capture` (allow-list sanitizer) and `healthcheck` subcommands.
+* Hardened multi-arch image (non-root, read-only), Helm chart (OCI), kustomize manifests,
+  build provenance attestations, SBOM.

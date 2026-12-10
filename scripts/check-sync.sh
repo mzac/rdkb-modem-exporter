@@ -25,6 +25,9 @@ cl=$(sed -n 's/^## \[\([0-9][^]]*\)\].*/\1/p' CHANGELOG.md | head -1)
 if [[ "${GITHUB_REF_TYPE:-}" == "tag" && "${GITHUB_REF_NAME:-}" != "v$ver" ]]; then
   fail "git tag ${GITHUB_REF_NAME:-} != v$ver"
 fi
+if [[ "${GITHUB_REF_TYPE:-}" == "tag" ]] && grep -q '^## \[[^]]*\] - unreleased' CHANGELOG.md; then
+  fail "CHANGELOG heading still says unreleased: set the release date"
+fi
 
 # --- copies ---
 render_rules() { # kind apiVersion
