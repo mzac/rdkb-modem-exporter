@@ -13,6 +13,7 @@
   <header>
     <h1>Cable modem</h1>
     <span id="pill" class="pill na">WAITING FOR FIRST POLL</span>
+    <span id="reason" class="reason" hidden></span>
     <span id="updated" class="muted"></span>
     <span id="version" class="muted"></span>
     <span id="modem" class="muted"></span>
@@ -33,9 +34,11 @@
   <div id="ranges" class="ranges"></div>
   <p id="nohistory" class="muted" hidden>History is disabled (HISTORY_ENABLED=false).</p>
   <div id="chanlegend" class="chanlegend" hidden></div>
+  <p id="chartsnote" class="err muted" hidden></p>
   <div id="charts" class="charts"></div>
 
   <h2>Events</h2>
+  <p id="eventsnote" class="err muted" hidden></p>
   <div class="scroll"><table id="events" class="data"></table></div>
 
   <h2>Signal levels</h2>

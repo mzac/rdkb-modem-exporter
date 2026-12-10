@@ -59,6 +59,40 @@ JS_COLOURED = """() => [...document.querySelectorAll('.chart canvas')].slice(0, 
 })"""
 
 
+JS_EQUAL_ROWS = """() => {
+  const out = [], rows = {};
+  for (const c of document.querySelectorAll('.chart')) {
+    const b = c.getBoundingClientRect();
+    (rows[Math.round(b.top)] = rows[Math.round(b.top)] || []).push(b.height);
+  }
+  for (const [top, hs] of Object.entries(rows))
+    if (Math.max(...hs) - Math.min(...hs) > 2) out.push('chart cards in the row at y=' + top + ' differ in height: ' + hs.map(Math.round));
+  return out;
+}"""
+JS_TD_BORDER = """() => {
+  const out = [];
+  for (const td of document.querySelectorAll('td.good, td.marginal, td.bad, td.na')) {
+    const cs = getComputedStyle(td);
+    if (cs.borderLeftColor === cs.color) { out.push('a band cell border has the text colour'); break; }
+  }
+  return out;
+}"""
+# red pixels in the "Codeword errors" canvas: the uncorrectable series must be visible
+JS_RED = """() => {
+  const card = [...document.querySelectorAll('.chart')].find((c) => c.querySelector('h3').textContent.startsWith('Codeword errors'));
+  if (!card) return -1;
+  const c = card.querySelector('canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200 && d[i] > 180 && d[i + 1] < 90 && d[i + 2] < 90) n++;
+  return n;
+}"""
+JS_PILL = """() => {
+  const p = document.getElementById('pill');
+  if (!p.classList.contains('good') && /^\\W*OK$/.test(p.textContent.trim())) return ['pill says OK in class ' + p.className];
+  return [];
+}"""
+
+
 def check(url: str) -> list[str]:
     problems: list[str] = []
     with sync_playwright() as p:
@@ -97,6 +131,11 @@ def check(url: str) -> list[str]:
                         seen.append(f"[{label}] a chart canvas is blank")
                     if min(page.evaluate(JS_COLOURED)) < 200:
                         seen.append(f"[{label}] the channel lines are not drawn")
+                    seen.extend(f"[{label}] {x}" for x in page.evaluate(JS_EQUAL_ROWS))
+                    if label == "7 d" and page.evaluate(JS_RED) < 20:
+                        seen.append("[7 d] the uncorrectable series is not visible")
+                seen.extend(page.evaluate(JS_TD_BORDER))
+                seen.extend(page.evaluate(JS_PILL))
                 page.click(".chip >> nth=3")  # highlight one channel: the lines must stay drawn
                 page.wait_for_timeout(300)
                 if min(page.evaluate(JS_COLOURED)) < 50:

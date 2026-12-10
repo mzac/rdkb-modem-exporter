@@ -38,8 +38,73 @@
     const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
     return (d ? d + " d " : "") + h + " h " + m + " min";
   }
-  const stamp = (t) => (t ? new Date(t * 1000).toLocaleString() : "n/a");
+  const stamp = (t) => (t ? new Date(t * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "n/a");
   const bandTitle = (b, lab) => b + (lab ? ": " + lab : "");
+
+  /* ---------- status assessment: one result for the pill, the sentence and the diagram ---------- */
+  const GLYPH = { good: "✓", marginal: "▲", bad: "✖", na: "?" };
+  const bandWord = { good: "good", marginal: "marginal", bad: "bad", na: "unknown" };
+  function glyph(band) {
+    const g = el("span", "g", GLYPH[band] || "?"); g.setAttribute("aria-hidden", "true");
+    return g;
+  }
+  function sr(text) { return el("span", "sr", " " + text); }
+  const plural = (n, one, many) => n + " " + (n === 1 ? one : many || one + "s");
+  // the facts behind a band: "downstream power -11.2 dBmV on ch 14"
+  function bandFacts(c, band) {
+    const out = [];
+    for (const r of c.downstream || []) {
+      if (r.power_band === band) out.push("downstream power " + num(r.power_dbmv) + " dBmV on ch " + r.channel_id);
+      if (r.snr_band === band) out.push("downstream " + (r.kind === "ofdm" ? "MER " : "SNR ") + num(r.snr_db) + " dB on ch " + r.channel_id);
+    }
+    for (const r of c.upstream || []) if (r.power_band === band) out.push("upstream power " + num(r.power_dbmv) + " dBmV on ch " + r.channel_id);
+    const e = c.summary && c.summary.errors;
+    if (e && e["1h"].band === band) out.push(plural(e["1h"].uncorrectable, "uncorrectable codeword") + " in the last hour");
+    return out;
+  }
+  function failReason(p) {
+    return { unreachable: "the modem does not answer", timeout: "the modem does not answer in time", http_error: "the modem answers with an error",
+      login_rejected: "the modem rejected the login", session_expired: "the login session ended", unexpected_page: "the page looks different (parser)",
+      parse_error: "the page could not be parsed" }[p.last_reason] || "an internal error";
+  }
+  function assess() {
+    const c = state.current, s = state.status, p = s.poller;
+    const r = { text: "OK", cls: "good", say: "" };
+    if (c.ts === null) return { text: "WAITING FOR FIRST POLL", cls: "na", say: "Waiting for the first reading from the modem.", reason: "" };
+    const m = c.modem || {}, u = c.summary || {};
+    const since = p.failing_since ? " since " + stamp(p.failing_since) : "";
+    if (p.circuit_open) { r.text = "PAUSED: MODEM NOT ANSWERING"; r.cls = "bad"; r.say = "The exporter cannot read the modem (" + failReason(p) + ")" + since + "; polling is paused to one try every few minutes."; }
+    else if (p.consecutive_failures > 0) {
+      if (p.last_reason === "login_rejected") r.text = "LOGIN REJECTED";
+      else if (p.last_reason === "session_expired") r.text = "SESSION ENDED: WAITING TO LOG IN";
+      else if (["unreachable", "timeout", "http_error"].includes(p.last_reason)) r.text = "MODEM UNREACHABLE";
+      else r.text = "POLL FAILING";
+      r.cls = p.last_reason === "session_expired" ? "marginal" : "bad";
+      r.say = "The exporter cannot read the modem: " + failReason(p) + since + ". Showing data from " + stamp(c.ts) + ".";
+    } else if (c.stale) { r.text = "STALE"; r.cls = "marginal"; r.say = "The data is old (last reading " + stamp(c.ts) + ")."; }
+    else if (m.internet_up === false) { r.text = "INTERNET DOWN"; r.cls = "bad"; r.say = "The modem reports no internet connection (" + (m.internet_status || "status unknown") + ")."; }
+    else if (m.registration && m.registration.registered === false) {
+      const st = (m.registration.steps || []).find((x) => !x.complete);
+      r.text = "NOT REGISTERED"; r.cls = "bad";
+      r.say = "The modem is not fully registered with the provider" + (st ? ": " + st.label.toLowerCase() + " is " + (st.state || "not complete").toLowerCase() : "") + ".";
+    } else if (u.ds_total && u.ds_locked < u.ds_total) {
+      r.text = "SIGNAL PROBLEM"; r.cls = "bad"; r.say = (u.ds_total - u.ds_locked) + " of " + u.ds_total + " downstream channels are not locked.";
+    } else if (u.us_total && u.us_locked < u.us_total) {
+      r.text = "SIGNAL PROBLEM"; r.cls = "bad"; r.say = (u.us_total - u.us_locked) + " of " + u.us_total + " upstream channels are not locked.";
+    } else if (u.worst_band === "bad" || u.worst_band === "marginal") {
+      const f = bandFacts(c, u.worst_band);
+      r.cls = u.worst_band; r.text = u.worst_band === "bad" ? "SIGNAL PROBLEM" : "CHECK SIGNAL";
+      r.say = (f[0] ? f[0].charAt(0).toUpperCase() + f[0].slice(1) : "A signal measure") + " is " + (u.worst_band === "bad" ? "out of range" : "marginal") + (f.length > 1 ? " (and " + (f.length - 1) + " more)" : "") + ".";
+    } else {
+      const e = u.errors && u.errors["1h"];
+      let err = "";
+      if (e && e.uncorrectable !== null) err = e.uncorrectable ? ", " + plural(e.uncorrectable, "uncorrectable codeword") + " in the last hour (far too few to matter)" : ", no uncorrectable errors in the last hour";
+      r.say = "Everything looks good: " + u.ds_locked + " of " + u.ds_total + " downstream and " + u.us_locked + " of " + u.us_total + " upstream channels are locked" + err +
+        (m.uptime_seconds !== null && m.uptime_seconds !== undefined ? ", modem up " + dur(m.uptime_seconds) : "") + ".";
+    }
+    r.reason = r.cls === "good" || r.cls === "na" ? "" : r.say;
+    return r;
+  }
 
   /* ---------- header, banner, cards ---------- */
   function renderHeader() {
@@ -50,20 +115,11 @@
     const model = [m.vendor, m.model, m.product_type && m.model && m.product_type !== m.model ? "(" + m.product_type + ")" : m.product_type && !m.model ? m.product_type : null]
       .filter(Boolean).join(" ");
     $("modem").textContent = [model, m.firmware].filter(Boolean).join(", ");
-    const p = s.poller;
-    let text = "OK", cls = "good";
-    if (c.ts === null) { text = "WAITING FOR FIRST POLL"; cls = "na"; }
-    else if (p.circuit_open) { text = "PAUSED: MODEM NOT ANSWERING"; cls = "bad"; }
-    else if (p.consecutive_failures > 0) {
-      if (p.last_reason === "login_rejected") text = "LOGIN REJECTED";
-      else if (p.last_reason === "session_expired") { text = "SESSION ENDED: WAITING TO LOG IN"; cls = "marginal"; }
-      else if (["unreachable", "timeout", "http_error"].includes(p.last_reason)) text = "MODEM UNREACHABLE";
-      else text = "POLL FAILING";
-      if (cls === "good") cls = "bad";
-    } else if (c.stale) { text = "STALE"; cls = "marginal"; }
-    else if (c.summary && c.summary.worst_band === "bad") cls = "bad";
-    else if (c.summary && c.summary.worst_band === "marginal") cls = "marginal";
-    const pill = $("pill"); pill.textContent = text; pill.className = "pill " + cls;
+    const p = s.poller, a = assess();
+    state.assessed = a;
+    const pill = $("pill"); pill.textContent = ""; pill.appendChild(glyph(a.cls)); pill.appendChild(document.createTextNode(a.text)); pill.className = "pill " + a.cls;
+    $("reason").textContent = a.reason; $("reason").hidden = !a.reason;
+    document.title = (GLYPH[a.cls] || "") + " " + a.text + " - " + (model || "Cable modem");
     const b = $("banner");
     if (p.consecutive_failures > 0) {
       let msg = "Last poll failed: " + p.last_reason + (p.last_detail ? " (" + p.last_detail + ")" : "") +
@@ -77,6 +133,7 @@
       b.textContent = "Login paused until " + stamp(p.backoff_until) + ".";
       b.hidden = false;
     } else { b.hidden = true; }
+    document.body.classList.toggle("stale", !!(c.ts !== null && (c.stale || p.consecutive_failures > 0)));
     // parser notes: on untested firmware the most useful line on the page
     const notes = $("notes"), w = c.warnings || [];
     notes.replaceChildren();
@@ -88,15 +145,23 @@
     tickAge();
   }
   function tickAge() {
-    const c = state.current;
+    const c = state.current, st = state.status;
     if (!c || c.ts === null) { $("updated").textContent = ""; return; }
-    $("updated").textContent = "updated " + ago(Date.now() / 1000 - c.ts);
+    let t = "updated " + ago(Date.now() / 1000 - c.ts);
+    const np = st && st.poller && st.poller.next_poll;
+    if (np) {
+      const left = Math.max(0, Math.round(np - Date.now() / 1000));
+      t += " · next poll in " + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+    }
+    $("updated").textContent = t;
   }
   function card(title, value, sub, band) {
-    const d = el("div", "card " + (band || "na"));
-    d.appendChild(el("div", "t", title));
+    band = band || "na";
+    const d = el("div", "card " + band);
+    const t = el("div", "t"); t.appendChild(document.createTextNode(title + " ")); t.appendChild(glyph(band)); t.appendChild(sr(bandWord[band]));
+    d.appendChild(t);
     d.appendChild(el("div", "v", value));
-    if (sub) d.appendChild(el("div", "s", sub));
+    d.appendChild(el("div", "s", sub || " "));
     return d;
   }
   function renderCards() {
@@ -108,9 +173,11 @@
       const order = { na: -1, good: 0, marginal: 1, bad: 2 };
       let w = "na"; for (const x of arr) if (order[x[key]] > order[w]) w = x[key]; return w;
     };
+    const nq = ds.filter((x) => x.kind === "sc-qam").length, no = ds.filter((x) => x.kind === "ofdm").length;
+    const kinds = [nq ? nq + " SC-QAM" : "", no ? no + " OFDM" : ""].filter(Boolean).join(" + ");
     box.appendChild(card("Internet", m.internet_status || "n/a", m.wan_ipv4 || "", m.internet_up === null ? "na" : (m.internet_up ? "good" : "bad")));
-    box.appendChild(card("Uptime", dur(m.uptime_seconds), m.uptime_text || "", "na"));
-    box.appendChild(card("Downstream channels", u.ds_locked + " / " + u.ds_total + " locked", "", u.ds_total && u.ds_locked < u.ds_total ? "bad" : (u.ds_total ? "good" : "na")));
+    box.appendChild(card("Uptime", dur(m.uptime_seconds), m.uptime_seconds != null && c.ts ? "since " + new Date((c.ts - m.uptime_seconds) * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "", "na"));
+    box.appendChild(card("Downstream channels", u.ds_locked + " / " + u.ds_total + " locked", kinds, u.ds_total && u.ds_locked < u.ds_total ? "bad" : (u.ds_total ? "good" : "na")));
     box.appendChild(card("Downstream SNR", num(u.ds_snr_min) + " dB min", "avg " + num(u.ds_snr_avg) + ", max " + num(u.ds_snr_max), worst(ds, "snr_band")));
     box.appendChild(card("Downstream power", num(u.ds_power_min) + " .. " + num(u.ds_power_max) + " dBmV", "avg " + num(u.ds_power_avg), worst(ds, "power_band")));
     box.appendChild(card("Upstream channels", u.us_locked + " / " + u.us_total + " locked", "", u.us_total && u.us_locked < u.us_total ? "bad" : (u.us_total ? "good" : "na")));
@@ -124,9 +191,8 @@
     } else {
       box.appendChild(card("Codewords (total)", int(u.total_corrected) + " corrected", int(u.total_uncorrectable) + " uncorrectable", "na"));
     }
-    const p = s.poller, rq = p.requests || {};
-    const st = rq.stats && rq.stats.avg_s !== null ? "stats page " + num(rq.stats.avg_s) + " s" : "";
-    box.appendChild(card("Poller", num(p.last_duration_s) + " s", st + " | scrapes ok " + p.scrapes.success + ", failed " + p.scrapes.error, p.consecutive_failures ? "bad" : "good"));
+    const p = s.poller;
+    box.appendChild(card("Poller", num(p.last_duration_s) + " s", "scrapes ok " + p.scrapes.success + ", failed " + p.scrapes.error, p.consecutive_failures ? "bad" : "good"));
   }
 
   /* ---------- tables ---------- */
@@ -155,8 +221,12 @@
     for (const r of rows) {
       const row = el("tr");
       for (const c of cols) {
-        const td = el("td", c.band ? r[c.band] || "na" : "", c.f(r));
-        if (c.band) td.title = bandTitle(r[c.band] || "na");
+        const td = el("td", c.band ? r[c.band] || "na" : "");
+        if (c.band) {
+          const b = r[c.band] || "na";
+          td.appendChild(glyph(b)); td.appendChild(document.createTextNode(c.f(r))); td.appendChild(sr(bandWord[b]));
+          td.title = bandTitle(b);
+        } else td.textContent = c.f(r);
         row.appendChild(td);
       }
       tb.appendChild(row);
@@ -196,7 +266,15 @@
   const LINES = {
     ds_snr: [30, 33], ds_power: [-10, -7, 7, 10], us_power: [30, 35, 49, 52],
   };
-  function color(i, n) { return "hsl(" + Math.round((360 * i) / Math.max(n, 1)) + " 65% 50%)"; }
+  const isDark = () => window.matchMedia("(prefers-color-scheme: dark)").matches;
+  // downstream channels: hue by position in FREQUENCY order, skipping red/magenta (which mean "bad")
+  function chanColor(rank, n) {
+    const hue = n > 1 ? 250 - (230 * rank) / (n - 1) : 250;
+    return "hsl(" + Math.round(hue) + " 70% " + (isDark() ? 62 : 45) + "%)";
+  }
+  const US_COLORS = ["#0969da", "#8250df", "#bc4c00", "#0a8a74", "#6e7781"];
+  const NAMED = { Corrected: "#1f6feb", Uncorrectable: "#cf222e", "Downstream locked": "#1f6feb", "Upstream locked": "#8250df" };
+  const freqOf = (label) => { const m = /\(([\d.]+) MHz\)/.exec(label); return m ? Number(m[1]) : Infinity; };
   // y axis wide enough for its longest tick label (a fixed width clipped "4,000,000")
   function axisSize(self, values, axisIdx, cycleNum) {
     const axis = self.axes[axisIdx];
@@ -223,10 +301,21 @@
     for (const c of state.charts) { if (c._ro) c._ro.disconnect(); c.destroy(); }
     state.charts = []; $("charts").replaceChildren();
   }
-  function stat(series) {
+  const vals = (s) => s.values.filter((v) => v !== null && v !== undefined);
+  // the one-line summary of a chart; "pooled" would be nonsense for unrelated series
+  function summaryText(series, opts) {
+    const unit = opts.unit ? " " + opts.unit : "";
+    if (opts.summary === "per-series") {
+      return series.map((s) => {
+        const v = vals(s); if (!v.length) return null;
+        const lo = Math.min(...v), hi = Math.max(...v);
+        return opts.perMax ? s.label.toLowerCase() + " max " + int(Math.round(hi)) + unit : s.label.toLowerCase() + " " + (lo === hi ? int(lo) : int(lo) + ".." + int(hi));
+      }).filter(Boolean).join(", ");
+    }
+    const use = opts.summary === "first" ? series.slice(0, 1) : series;
     let lo = Infinity, hi = -Infinity, sum = 0, n = 0;
-    for (const s of series) for (const v of s.values) if (v !== null && v !== undefined) { lo = Math.min(lo, v); hi = Math.max(hi, v); sum += v; n++; }
-    return n ? { lo, hi, avg: sum / n } : null;
+    for (const s of use) for (const v of vals(s)) { lo = Math.min(lo, v); hi = Math.max(hi, v); sum += v; n++; }
+    return n ? "min " + num(lo, 2) + " / avg " + num(sum / n, 2) + " / max " + num(hi, 2) + unit : "";
   }
   // the channel highlighted from the shared legend (matched by label across charts)
   function applyFocus() {
@@ -241,7 +330,7 @@
     const box = $("chanlegend"); box.replaceChildren();
     box.hidden = !series.length;
     if (!series.length) return;
-    box.appendChild(el("span", "muted", "Channels (click to highlight one in every chart):"));
+    box.appendChild(el("span", "muted", "Channels (click to highlight one in the downstream charts):"));
     series.forEach((s, i) => {
       const chip = el("button", "chip", s.label.replace(/ \(.*$/, "") + " " + (s.label.match(/\((.*)\)/) || ["", ""])[1]);
       chip.type = "button"; chip.dataset.label = s.label; chip.setAttribute("aria-pressed", "false");
@@ -250,41 +339,53 @@
       box.appendChild(chip);
     });
   }
+  const ASINH_TICKS = [0, 1, 10, 100, 1e3, 1e4, 1e5, 1e6, 1e7];
   function addChart(title, t, series, opts) {
     const box = el("div", "chart"); box.appendChild(el("h3", "", title));
-    const st = t.length ? stat(series) : null;
-    if (st) box.appendChild(el("div", "muted sum", "min " + num(st.lo, 2) + " / avg " + num(st.avg, 2) + " / max " + num(st.hi, 2) + " " + (opts.unit || "")));
-    const plot = el("div", "plot"); box.appendChild(plot); $("charts").appendChild(box);
+    const st = t.length ? summaryText(series, opts) : "";
+    box.appendChild(el("div", "muted sum", st || " "));
+    const plot = el("div", "plot"); box.appendChild(plot);
+    $("charts").appendChild(box);
+    plot.setAttribute("role", "img"); plot.setAttribute("aria-label", title + (st ? ". " + st : ""));
     if (!t.length) { plot.appendChild(el("p", "muted", "no data in this range yet")); return; }
     const n = series.length;
     const many = n > 6;
-    const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    if (!many) {  // own legend (static): the uPlot one made cards unequal in height
+      const lg = el("div", "lg");
+      for (const s of series) { const k = el("span", "", s.label); const sw = el("i"); sw.style.setProperty("--c", s.color); k.prepend(sw); lg.appendChild(k); }
+      box.insertBefore(lg, plot);
+    }
+    const dark = isDark();
     const axis = dark ? "#8b949e" : "#59636e", grid = dark ? "#30363d" : "#e6e8eb";
-    const tip = el("div", "tip"); tip.hidden = true; plot.appendChild(tip);
+    const tip = el("div", "tip"); box.appendChild(tip);
     const o = {
-      width: Math.max(plot.clientWidth || 300, 200), height: 220,
+      width: Math.max(plot.clientWidth || 300, 200), height: opts.height || (window.innerWidth <= 480 ? 160 : 220),
       cursor: { sync: { key: "rdkb" }, focus: { prox: 30 } },
       focus: { alpha: 0.15 },
-      legend: { show: !many },  // many channels: shared chip legend + hover tooltip instead
-      scales: { x: { time: true } },
+      legend: { show: false },
+      scales: { x: { time: true }, y: opts.asinh ? { distr: 4, asinh: 1, range: (u, lo, hi) => [0, Math.max(hi, 10)] } : {} },
       axes: [{ stroke: axis, grid: { stroke: grid }, space: 70, values: timeTicks },
-        { stroke: axis, grid: { stroke: grid }, label: opts.unit || "", size: axisSize }],
+        Object.assign({ stroke: axis, grid: { stroke: grid }, label: opts.unit || "", size: axisSize },
+          opts.asinh ? { splits: (u, ai, lo, hi) => ASINH_TICKS.filter((v) => v >= lo && v <= hi), values: (u, sp) => sp.map((v) => int(v)) } : {})],
       series: [{}].concat(series.map((s, i) => Object.assign({
-        label: s.label, stroke: s.color || color(i, n), width: many ? 1 : 1.5, spanGaps: false,
+        label: s.label, stroke: s.color, width: s.width || (many ? 1 : 1.5), spanGaps: false, dash: s.dash,
       }, s.extra || {}))),
       hooks: {
         setCursor: [(u) => {
           const idx = u.cursor.idx;
-          if (!many || idx === null || idx === undefined || u.cursor.top < 0) { tip.hidden = true; return; }
-          let best = -1, bd = Infinity;
-          for (let i = 1; i < u.series.length; i++) {
-            const v = u.data[i][idx]; if (v === null || v === undefined) continue;
-            const d = Math.abs(u.valToPos(v, "y") - u.cursor.top);
-            if (d < bd) { bd = d; best = i; }
+          if (idx === null || idx === undefined || u.cursor.top < 0) { tip.textContent = ""; return; }
+          const when = new Date(u.data[0][idx] * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+          if (many) {
+            let best = -1, bd = Infinity;
+            for (let i = 1; i < u.series.length; i++) {
+              const v = u.data[i][idx]; if (v === null || v === undefined) continue;
+              const d = Math.abs(u.valToPos(v, "y") - u.cursor.top);
+              if (d < bd) { bd = d; best = i; }
+            }
+            tip.textContent = best < 0 ? when : when + "  " + u.series[best].label + ": " + num(u.data[best][idx], 2);
+          } else {
+            tip.textContent = when + "  " + u.series.slice(1).map((x, i) => x.label + ": " + (u.data[i + 1][idx] === null ? "n/a" : num(u.data[i + 1][idx], opts.dec === undefined ? 2 : opts.dec))).join("  ");
           }
-          if (best < 0) { tip.hidden = true; return; }
-          tip.textContent = new Date(u.data[0][idx] * 1000).toLocaleString() + "  " + u.series[best].label + ": " + num(u.data[best][idx], 2);
-          tip.hidden = false;
         }],
         draw: opts.lines ? [(u) => {
           const ctx = u.ctx; ctx.save(); ctx.strokeStyle = "rgba(128,128,128,0.5)"; ctx.setLineDash([4, 4]);
@@ -302,13 +403,14 @@
     let lastW = o.width;
     u._ro = new ResizeObserver(() => {
       const w = Math.floor(plot.clientWidth);
-      if (w >= 120 && Math.abs(w - lastW) >= 2) { lastW = w; u.setSize({ width: w, height: 220 }); }
+      if (w >= 120 && Math.abs(w - lastW) >= 2) { lastW = w; u.setSize({ width: w, height: o.height }); }
     });
     u._ro.observe(plot);
     state.charts.push(u);
     return u;
   }
-  function fromHistory(h) { return h.series.map((s) => ({ label: s.label, values: s.values })); }
+  function fromHistory(h) { return h.series.map((s) => ({ key: s.key, label: s.label, values: s.values })); }
+  function chartNote(msg) { const n = $("chartsnote"); n.textContent = msg || ""; n.hidden = !msg; }
   async function loadCharts() {
     if (state.status && !state.status.config.history_enabled) { $("nohistory").hidden = false; $("ranges").hidden = true; return; }
     const end = Math.floor(Date.now() / 1000), rng = state.range;
@@ -319,27 +421,37 @@
       data.push(await get("api/v1/polls?range=" + rng));
     } catch (e) {
       if (e.status === 404) { $("nohistory").hidden = false; $("ranges").hidden = true; }
+      else chartNote("Could not refresh the charts (" + e.message + "), showing the previous ones; retrying.");
       return;
     }
+    chartNote("");
     destroyCharts();
+    const kindOf = {};
+    for (const r of (state.current && state.current.downstream) || []) kindOf[r.channel_id] = r.kind;
     const dsSeries = fromHistory(data[0]);
-    buildChannelLegend(dsSeries, dsSeries.map((s, i) => color(i, dsSeries.length)));
-    addChart("Downstream SNR / MER (dB)", data[0].t, fromHistory(data[0]), { unit: "dB", lines: LINES.ds_snr });
-    addChart("Downstream power (dBmV)", data[1].t, fromHistory(data[1]), { unit: "dBmV", lines: LINES.ds_power });
-    addChart("Upstream power (dBmV)", data[2].t, fromHistory(data[2]), { unit: "dBmV", lines: LINES.us_power });
-    addChart("Codeword errors per minute", data[3].t, fromHistory(data[3]).map((s, i) => Object.assign(s, { color: i ? "#cf222e" : "#1f6feb" })), { unit: "per min" });
-    addChart("Locked channels", data[4].t, fromHistory(data[4]).map((s) => Object.assign(s, { extra: { paths: uPlot.paths.stepped({ align: 1 }) } })), { unit: "channels" });
+    const order = dsSeries.map((s, i) => [freqOf(s.label), i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const rank = {}; order.forEach(([, i], r) => { rank[i] = r; });
+    const colors = dsSeries.map((s, i) => chanColor(rank[i], dsSeries.length));
+    buildChannelLegend(dsSeries, colors);
+    const dsLines = (h) => fromHistory(h).map((s, i) => Object.assign(s, { color: colors[i] || chanColor(i, h.series.length), dash: kindOf[s.key] === "ofdm" ? [6, 3] : undefined }));
+    addChart("Downstream SNR / MER (dB)", data[0].t, dsLines(data[0]), { unit: "dB", lines: LINES.ds_snr, summary: "pooled" });
+    addChart("Downstream power (dBmV)", data[1].t, dsLines(data[1]), { unit: "dBmV", lines: LINES.ds_power, summary: "pooled" });
+    addChart("Upstream power (dBmV)", data[2].t, fromHistory(data[2]).map((s, i) => Object.assign(s, { color: US_COLORS[i % US_COLORS.length] })), { unit: "dBmV", lines: LINES.us_power, summary: "pooled" });
+    addChart("Codeword errors per minute", data[3].t, fromHistory(data[3]).map((s) => Object.assign(s, { color: NAMED[s.label],
+      extra: s.label === "Uncorrectable" ? { points: { show: true, size: 6, fill: NAMED[s.label] } } : {} })), { unit: "per min", asinh: true, summary: "per-series", perMax: true, dec: 0 });
+    addChart("Locked channels", data[4].t, fromHistory(data[4]).map((s) => Object.assign(s, { color: NAMED[s.label], extra: { paths: uPlot.paths.stepped({ align: 1 }) } })), { unit: "channels", summary: "per-series", dec: 0 });
     const p = data[5];
     addChart("Poll duration (s) and failed polls", p.t, [
       { label: "duration (s)", values: p.duration_s, color: "#1f6feb" },
       { label: "failed poll", values: p.ok.map((v, i) => (v === 0 ? p.duration_s[i] : null)), color: "#cf222e", extra: { width: 0, points: { show: true, size: 9, fill: "#cf222e" } } },
-    ], { unit: "s" });
+    ], { unit: "s", summary: "first" });
     applyFocus();
   }
   async function loadEvents() {
-    const t = $("events"); t.replaceChildren();
+    const t = $("events"), note = $("eventsnote");
     let ev;
-    try { ev = (await get("api/v1/events?limit=50")).events; } catch (e) { return; }
+    try { ev = (await get("api/v1/events?limit=50")).events; } catch (e) { note.textContent = "Could not refresh the events (" + e.message + "), retrying."; note.hidden = false; return; }
+    note.hidden = true; t.replaceChildren();
     const head = el("tr"); for (const h of ["Time", "Kind", "Detail"]) head.appendChild(el("th", "", h));
     const thead = el("thead"); thead.appendChild(head); t.appendChild(thead);
     const tb = el("tbody");
@@ -397,5 +509,6 @@
     setInterval(() => { if (!document.hidden) refreshSlow(); }, 300000);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshLive(); });
   }
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (state.charts.length) loadCharts(); });
   init();
 })();
