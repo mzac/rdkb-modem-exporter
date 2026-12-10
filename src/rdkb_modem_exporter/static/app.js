@@ -483,8 +483,8 @@
   async function loadEvents() {
     const t = $("events"), note = $("eventsnote");
     let ev;
-    try { ev = (await get("api/v1/events?limit=50")).events; } catch (e) { note.textContent = "Could not refresh the events (" + e.message + "), retrying."; note.hidden = false; return; }
-    note.hidden = true; t.replaceChildren();
+    try { ev = (await get("api/v1/events?limit=200")).events; } catch (e) { note.textContent = "Could not refresh the events (" + e.message + "), retrying."; note.hidden = false; return; }
+    note.hidden = true; state.events = ev; t.replaceChildren();
     const head = el("tr"); for (const h of ["Time", "Kind", "Detail"]) head.appendChild(el("th", "", h));
     const thead = el("thead"); thead.appendChild(head); t.appendChild(thead);
     const tb = el("tbody");

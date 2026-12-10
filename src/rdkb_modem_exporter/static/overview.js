@@ -284,9 +284,69 @@
     if (off && spec.mode === "errors") spec.mode = "power";
   }
 
+
+  /* ================= flow diagram (HTML/CSS grid, one box per hop) ================= */
+  function renderFlow() {
+    const box = $("flow"); if (!box) return;
+    const c = R.state.current, st = R.state.status;
+    box.replaceChildren();
+    if (!c || !st) { box.appendChild(el("p", "muted", "Waiting for the first reading.")); return; }
+    const m = c.modem || {}, s = c.summary || {}, p = st.poller || {};
+    const cable = worst([...(c.downstream || []).map(chBand), ...(c.upstream || []).filter((r) => r.kind !== "ofdma").map((r) => r.power_band)]);
+    const now = st.now || Math.floor(Date.now() / 1000), agoTs = (t) => (t ? R.ago(now - t) : "never");
+    const reg = m.registration;
+    const nodes = [
+      { t: "Cable network", band: cable, lines: ["down " + (s.ds_locked ?? "?") + "/" + (s.ds_total ?? "?") + " locked", "up " + (s.us_locked ?? "?") + "/" + (s.us_total ?? "?") + " locked"] },
+      { t: "Modem", band: reg ? (reg.registered ? "good" : "bad") : "na", lines: [reg ? "registered " + reg.complete + "/" + reg.total : "registration n/a", m.bridge_mode === true ? "bridge mode" : m.bridge_mode === false ? "router mode" : "mode n/a", "up " + R.dur(m.uptime_seconds)] },
+      { t: "Internet", band: m.internet_up === true ? "good" : m.internet_up === false ? "bad" : "na", lines: [m.internet_up === true ? "active" : m.internet_up === false ? "not active" : "unknown"] },
+      { t: "Exporter", band: p.up === false || p.circuit_open ? "bad" : p.consecutive_failures ? "marginal" : "good", lines: ["last poll " + agoTs(p.last_success), p.consecutive_failures ? p.consecutive_failures + " failures" : "polling ok"] },
+      { t: "Outputs", band: "na", lines: ["metrics " + (st.outputs && st.outputs.metrics_last_scrape ? "scraped " + agoTs(st.outputs.metrics_last_scrape) : "not scraped yet"), "MQTT " + (st.mqtt && st.mqtt.enabled ? (st.mqtt.connected ? "connected" : "disconnected") : "off")] },
+    ];
+    nodes.forEach((n, i) => {
+      if (i) box.appendChild(el("span", "arrow", "→"));
+      const d = el("div", "node " + n.band);
+      const h = el("div", "nt", n.t + " "); h.appendChild(R.glyph(n.band)); h.appendChild(R.sr(R.bandWord[n.band]));
+      d.appendChild(h);
+      for (const l of n.lines) d.appendChild(el("div", "nl", l));
+      box.appendChild(d);
+    });
+  }
+  R.renderFlow = renderFlow;
+
+  /* ================= 24 h timeline ================= */
+  function renderTimeline() {
+    const box = $("timeline"); if (!box) return;
+    const ev = (R.state.events || []), now = Math.floor(Date.now() / 1000), t0 = now - 86400;
+    box.replaceChildren();
+    const W = Math.max(Math.floor(box.clientWidth) || 300, 220), H = 54;
+    const x = (t) => 6 + ((t - t0) / 86400) * (W - 12);
+    const s = svg("svg", { class: "tl", width: W, height: H, viewBox: "0 0 " + W + " " + H, role: "img" }, box);
+    const recent = ev.filter((e) => e.ts >= t0);
+    s.setAttribute("aria-label", "Events in the last 24 hours: " + recent.length);
+    svg("line", { class: "axis", x1: 6, x2: W - 6, y1: 24, y2: 24 }, s);
+    for (let h = 0; h <= 24; h += 6) svg("text", { class: "tk", x: x(t0 + h * 3600), y: 50, "text-anchor": h === 0 ? "start" : h === 24 ? "end" : "middle" }, s, h === 24 ? "now" : "-" + (24 - h) + " h");
+    // one mark per incident, the worst severity wins; marks closer than 9 px merge into the worst
+    const rank = { info: 0, warn: 1, crit: 2 }, byInc = new Map();
+    for (const e of recent) { const k = e.incident || e.ts; const o = byInc.get(k); if (!o || rank[e.severity] > rank[o.severity]) byInc.set(k, e); }
+    let lastX = -99;
+    for (const e of [...byInc.values()].sort((a, b) => a.ts - b.ts)) {
+      const px = x(e.ts), band = e.severity === "crit" ? "bad" : e.severity === "warn" ? "marginal" : "good";
+      if (px - lastX < 9) continue;
+      lastX = px;
+      const g = svg("g", { class: "mark " + band }, s);
+      svg("title", {}, g, R.stamp(e.ts) + " " + e.title);
+      if (band === "bad") svg("rect", { x: px - 4, y: 17, width: 8, height: 14 }, g);
+      else if (band === "marginal") svg("path", { d: "M" + px + " 16 l5 14 h-10 z" }, g);
+      else svg("circle", { cx: px, cy: 24, r: 4 }, g);
+    }
+    $("tlnote").textContent = recent.length ? recent.length + " events; the Events tab has the details." : "No events in the last 24 hours.";
+  }
+  R.renderTimeline = renderTimeline;
+
   /* ================= wiring ================= */
   function renderAll() { syncSpecModes(); renderGauges(); drawSpectrum(); if (R.renderFlow) R.renderFlow(); if (R.renderTimeline) R.renderTimeline(); }
   R.onLive = renderAll;
+  R.onSlow = () => renderTimeline();
   R.onScheme = renderAll;
   R.renderOverview = renderAll;
   buildSpectrumControls();

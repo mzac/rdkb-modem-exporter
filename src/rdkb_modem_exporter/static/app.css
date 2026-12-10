@@ -124,3 +124,16 @@ section[hidden] { display: none; }
 .seg button[aria-pressed="true"] { border-color: var(--good); font-weight: 700; }
 .seg button[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 .specread { min-height: 2.4em; font-size: .85rem; }
+
+/* Overview: flow and timeline */
+.ov-wide { margin: 8px 0; }
+.flow { display: grid; grid-template-columns: repeat(9, auto); align-items: stretch; gap: 6px; }
+.flow .arrow { align-self: center; color: var(--muted); }
+.flow .node { border: 2px solid var(--na); border-radius: 8px; padding: 6px 8px; font-size: .85rem; min-width: 0; position: relative; }
+.flow .node.good { border-color: var(--good); } .flow .node.marginal { border-color: var(--marginal); border-style: dashed; } .flow .node.bad { border-color: var(--bad); border-width: 3px; }
+.flow .nt { font-weight: 700; } .flow .nl { color: var(--muted); overflow-wrap: anywhere; }
+@media (max-width: 760px) { .flow { grid-template-columns: 1fr; } .flow .arrow { justify-self: center; transform: rotate(90deg); } }
+.tl { display: block; max-width: 100%; overflow: hidden; }
+.tl .axis { stroke: var(--na); stroke-width: 2; }
+.tl .mark.good circle { fill: var(--good); } .tl .mark.marginal path { fill: var(--marginal); } .tl .mark.bad rect { fill: var(--bad); }
+.tl .mark { stroke: currentColor; stroke-width: 1; }

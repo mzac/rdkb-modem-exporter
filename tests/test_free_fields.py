@@ -118,3 +118,10 @@ def test_new_metrics(tmp_path):
         "rdkb_modem_reboots_total 0.0",
     ):
         assert needle in text, needle
+
+
+def test_metrics_scrape_time_is_noted():
+    st = State(lambda: 123.0)
+    assert st.view().metrics_last_scrape is None
+    st.note_metrics_scrape()
+    assert st.view().metrics_last_scrape == 123.0

@@ -150,6 +150,10 @@ def overview_checks(page, seen: list[str]) -> None:
     if page.locator("#spectrum .bar").count() < 10:
         seen.append("Overview: spectrum has fewer than 10 bars")
     seen.extend("Overview: " + x for x in page.evaluate(JS_OV_OVERLAP))
+    if page.locator("#flow .node").count() != 5:
+        seen.append("Overview: the flow diagram does not show 5 hops")
+    if page.locator("#timeline svg").count() != 1:
+        seen.append("Overview: no timeline")
     if page.evaluate(JS_SIDEWAYS):
         seen.append("Overview scrolls sideways")
     for mode in ("snr", "errors", "power"):
