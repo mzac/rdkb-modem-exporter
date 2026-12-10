@@ -264,7 +264,7 @@ minimum CNR for OFDM). They are guidelines, not your ISP's provisioning limits.
 | Downstream SNR, SC-QAM 256-QAM (dB) | >= 33 | 30 to 33 | < 30 |
 | Downstream MER, OFDM (dB) | >= 38 | 34 to 38 | < 34 |
 | Upstream power, SC-QAM (dBmV) | 35 to 49 | 30 to 35, 49 to 52 | < 30 or > 52 |
-| Uncorrectable codeword ratio | 0 | > 0 and < 1e-4 | >= 1e-4 |
+| Uncorrectable codeword ratio | < 1e-6 | 1e-6 to < 1e-4 | >= 1e-4 |
 
 ## Troubleshooting
 

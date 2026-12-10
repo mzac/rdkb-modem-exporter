@@ -135,7 +135,11 @@ def test_polls_events_thresholds(served):
     assert get_json(srv, "/api/v1/events?limit=0")[0] == 400
     assert get_json(srv, "/api/v1/events?limit=501")[0] == 400
     s, d = get_json(srv, "/api/v1/thresholds")
-    assert s == 200 and d["rows"]
+    assert (
+        s == 200
+        and d["rows"]
+        and set(d["bands"]) >= {"ds_power", "ds_snr_qam", "ds_snr_ofdm", "us_power", "error_ratio"}
+    )
 
 
 def test_metrics_endpoint(served):

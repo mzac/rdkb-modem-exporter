@@ -13,6 +13,14 @@ All notable changes. Versions follow [Semantic Versioning](https://semver.org/).
 * **`rdkb-modem-exporter demo`**: the real UI on seeded synthetic data (10 days of history, no modem
   contacted), and `scripts/screenshots.py` to regenerate the README screenshots.
 
+### Changed
+* **The uncorrectable-codeword ratio has a floor: it is `good` below 1e-6** (marginal from 1e-6, bad
+  from 1e-4). Before, a single uncorrectable codeword made the band `marginal`, so a healthy modem
+  showed a permanent yellow status. This changes what the Home Assistant "Signal Quality" sensor and
+  `worst_band` report on such modems (they now say `good`), and the UI header pill and node colours.
+* `/api/v1/thresholds` carries the numbers behind the bands (`bands`); the charts read them instead of
+  keeping a copy.
+
 ### Fixed
 * UI: the history charts could overlap on wide screens (a wide uPlot legend stretched the grid
   track). Each chart is now sized from its own container, x-axis ticks fit the range, and the

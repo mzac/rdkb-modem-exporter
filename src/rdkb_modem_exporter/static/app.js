@@ -263,9 +263,16 @@
   }
 
   /* ---------- history charts ---------- */
-  const LINES = {
-    ds_snr: [30, 33], ds_power: [-10, -7, 7, 10], us_power: [30, 35, 49, 52],
-  };
+  // reference lines come from /api/v1/thresholds (bands), never a copy in the page
+  function refLines() {
+    const b = state.thresholds && state.thresholds.bands;
+    if (!b) return { ds_snr: null, ds_power: null, us_power: null };
+    return {
+      ds_snr: [b.ds_snr_qam.marginal_min, b.ds_snr_qam.good_min, b.ds_snr_ofdm.marginal_min, b.ds_snr_ofdm.good_min],
+      ds_power: [b.ds_power.marginal[0], b.ds_power.good[0], b.ds_power.good[1], b.ds_power.marginal[1]],
+      us_power: [b.us_power.marginal[0], b.us_power.good[0], b.us_power.good[1], b.us_power.marginal[1]],
+    };
+  }
   const isDark = () => window.matchMedia("(prefers-color-scheme: dark)").matches;
   // downstream channels: hue by position in FREQUENCY order, skipping red/magenta (which mean "bad")
   function chanColor(rank, n) {
@@ -426,6 +433,7 @@
     }
     chartNote("");
     destroyCharts();
+    const L = refLines();
     const kindOf = {};
     for (const r of (state.current && state.current.downstream) || []) kindOf[r.channel_id] = r.kind;
     const dsSeries = fromHistory(data[0]);
@@ -434,9 +442,9 @@
     const colors = dsSeries.map((s, i) => chanColor(rank[i], dsSeries.length));
     buildChannelLegend(dsSeries, colors);
     const dsLines = (h) => fromHistory(h).map((s, i) => Object.assign(s, { color: colors[i] || chanColor(i, h.series.length), dash: kindOf[s.key] === "ofdm" ? [6, 3] : undefined }));
-    addChart("Downstream SNR / MER (dB)", data[0].t, dsLines(data[0]), { unit: "dB", lines: LINES.ds_snr, summary: "pooled" });
-    addChart("Downstream power (dBmV)", data[1].t, dsLines(data[1]), { unit: "dBmV", lines: LINES.ds_power, summary: "pooled" });
-    addChart("Upstream power (dBmV)", data[2].t, fromHistory(data[2]).map((s, i) => Object.assign(s, { color: US_COLORS[i % US_COLORS.length] })), { unit: "dBmV", lines: LINES.us_power, summary: "pooled" });
+    addChart("Downstream SNR / MER (dB)", data[0].t, dsLines(data[0]), { unit: "dB", lines: L.ds_snr, summary: "pooled" });
+    addChart("Downstream power (dBmV)", data[1].t, dsLines(data[1]), { unit: "dBmV", lines: L.ds_power, summary: "pooled" });
+    addChart("Upstream power (dBmV)", data[2].t, fromHistory(data[2]).map((s, i) => Object.assign(s, { color: US_COLORS[i % US_COLORS.length] })), { unit: "dBmV", lines: L.us_power, summary: "pooled" });
     addChart("Codeword errors per minute", data[3].t, fromHistory(data[3]).map((s) => Object.assign(s, { color: NAMED[s.label],
       extra: s.label === "Uncorrectable" ? { points: { show: true, size: 6, fill: NAMED[s.label] } } : {} })), { unit: "per min", asinh: true, summary: "per-series", perMax: true, dec: 0 });
     addChart("Locked channels", data[4].t, fromHistory(data[4]).map((s) => Object.assign(s, { color: NAMED[s.label], extra: { paths: uPlot.paths.stepped({ align: 1 }) } })), { unit: "channels", summary: "per-series", dec: 0 });
@@ -502,8 +510,9 @@
     }
   }
   async function init() {
-    buildRanges(); loadLegend();
-    await refreshLive(); limitRanges(); await refreshSlow();
+    buildRanges();
+    const legend = loadLegend();
+    await refreshLive(); await legend; limitRanges(); await refreshSlow();
     setInterval(() => { if (!document.hidden) tickAge(); }, 1000);
     setInterval(() => { if (!document.hidden) refreshLive(); }, 30000);
     setInterval(() => { if (!document.hidden) refreshSlow(); }, 300000);

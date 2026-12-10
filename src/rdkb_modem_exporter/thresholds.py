@@ -17,6 +17,7 @@ SNR_OFDM_GOOD = 38.0
 SNR_OFDM_MARGINAL = 34.0
 US_POWER_GOOD = (35.0, 49.0)
 US_POWER_MARGINAL = (30.0, 52.0)
+ERROR_RATIO_MARGINAL = 1e-6  # below this a handful of uncorrectables is normal (good)
 ERROR_RATIO_BAD = 1e-4
 
 
@@ -57,7 +58,7 @@ def classify_error_ratio(uncorrectable: int | None, total: int | None) -> str:
     if uncorrectable is None or total is None or total <= 0:
         return NA
     ratio = uncorrectable / total
-    if ratio <= 0:
+    if ratio < ERROR_RATIO_MARGINAL:
         return GOOD
     if ratio < ERROR_RATIO_BAD:
         return MARGINAL
@@ -72,9 +73,37 @@ def worst_band(bands) -> str:
     return worst
 
 
+def bands() -> dict:
+    """The numbers behind the bands, for the charts, gauges and spectrum (one source)."""
+    return {
+        "ds_power": {
+            "domain": [-15, 15],
+            "good": list(DS_POWER_GOOD),
+            "marginal": list(DS_POWER_MARGINAL),
+        },
+        "ds_snr_qam": {
+            "domain": [25, 45],
+            "good_min": SNR_QAM_GOOD,
+            "marginal_min": SNR_QAM_MARGINAL,
+        },
+        "ds_snr_ofdm": {
+            "domain": [28, 48],
+            "good_min": SNR_OFDM_GOOD,
+            "marginal_min": SNR_OFDM_MARGINAL,
+        },
+        "us_power": {
+            "domain": [25, 57],
+            "good": list(US_POWER_GOOD),
+            "marginal": list(US_POWER_MARGINAL),
+        },
+        "error_ratio": {"marginal_min": ERROR_RATIO_MARGINAL, "bad_min": ERROR_RATIO_BAD},
+    }
+
+
 def as_table() -> dict:
     """The band table as data, for /api/v1/thresholds and the UI legend."""
     return {
+        "bands": bands(),
         "note": (
             "Commonly cited operator/installer guidance for DOCSIS 3.0 SC-QAM, with the DOCSIS 3.1 "
             "PHY minimum-CNR table for OFDM. Guidelines, not your ISP's provisioning limits."
@@ -117,8 +146,8 @@ def as_table() -> dict:
             },
             {
                 "measure": "Uncorrectable codeword ratio",
-                "good": "0",
-                "marginal": "> 0 and < 1e-4",
+                "good": "< 1e-6",
+                "marginal": "1e-6 to < 1e-4",
                 "bad": ">= 1e-4",
                 "notes": "A few uncorrectables are common; a sustained ratio means packet loss.",
             },
