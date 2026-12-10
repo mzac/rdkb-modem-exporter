@@ -1,21 +1,105 @@
 # Home Assistant
 
-Set `MQTT_HOST` (and credentials) and the exporter publishes MQTT discovery to
-`<MQTT_DISCOVERY_PREFIX>/...`. The device is `helix_modem` ("Videotron Helix Modem").
+Set `MQTT_HOST` (plus `MQTT_USERNAME` / `MQTT_PASSWORD` if the broker needs them; `MQTT_TLS=true`
+for TLS) and the exporter publishes MQTT discovery under `MQTT_DISCOVERY_PREFIX` (default
+`homeassistant`). Home Assistant's MQTT integration must be set up; nothing else is needed.
 
-Topics (prefix = `DEVICE_NAME`, default `helix_modem`):
+## The device
+
+One device with `identifiers: ["helix_modem"]` (the `DEVICE_NAME`). Its title, manufacturer, model
+and software version come from the modem's own page, e.g. *Technicolor CGM4331COM (XB7)*,
+firmware `Prod_24.2_PD`. `MQTT_DEVICE_LABEL` overrides the title only. Discovery is sent after the
+first good poll (the title needs the page), again when the modem identity or the channel set
+changes, and whenever Home Assistant restarts (its `homeassistant/status` birth message).
+
+`DEVICE_NAME` is **not** a display name: it is the topic prefix and the `unique_id` stem. Keep the
+default `helix_modem` if you used 1.x, or your entities would be recreated without history.
+
+## Topics
 
 | Topic | Retained | Content |
 |---|---|---|
-| `helix_modem/availability` | yes | `online` / `offline` (last will) |
-| `helix_modem/status` | yes | reachability, last poll, reason, last success |
-| `helix_modem/state` | no | summary values (SNR, power, errors, uptime, ...) |
-| `helix_modem/channels` | no | per-channel SNR / power |
+| `helix_modem/availability` | yes | `online` / `offline` (MQTT last will) |
+| `helix_modem/status` | yes | `{"reachable": bool, "reason": "...", "last_success": "ISO time"}` |
+| `helix_modem/state` | no | summary values (below) |
+| `helix_modem/channels` | no | per-channel SNR / power (`ds_<id>_snr`, `ds_<id>_power`, `us_<id>_power`) |
 
-State topics are **not retained** and every entity has `expire_after`, so a dead exporter shows
-`unavailable` rather than stale numbers. The 1.x retained state topics are cleared once at start.
-Home Assistant's `homeassistant/status` birth message triggers a re-send of discovery.
+State topics are not retained and every sensor has `expire_after` (3 x `POLL_INTERVAL`), so a dead
+exporter or modem shows `unavailable` instead of frozen numbers. The 1.x retained state topics are
+cleared once at start.
 
-Entities from 1.x keep their `unique_id`s, topics and value keys (golden-tested). New entities:
-uptime seconds, channel counts, DS power average, 1 h error counts, signal quality, and a
-`modem_reachable` binary sensor. `MQTT_PER_CHANNEL` controls per-channel entities.
+## Entities
+
+From 1.x (same `unique_id`s, names and JSON keys):
+
+| unique_id | Name | Unit |
+|---|---|---|
+| `helix_modem_internet_status` | Internet Status | |
+| `helix_modem_uptime` | System Uptime | text |
+| `helix_modem_wan_ip` | WAN IP (removed when `EXPOSE_WAN_IP=false`) | |
+| `helix_modem_ds_snr_min` / `_max` / `_avg` | DS SNR Min / Max / Avg | dB |
+| `helix_modem_ds_power_min` / `_max` | DS Power Min / Max | dBmV |
+| `helix_modem_us_power_min` / `_max` / `_avg` | US Power Min / Max / Avg | dBmV |
+| `helix_modem_uncorrectable` | Total Uncorrectable Codewords | count |
+| `helix_modem_correctable` | Total Correctable Codewords | count |
+
+New in 2.0:
+
+| unique_id | Name |
+|---|---|
+| `helix_modem_uptime_seconds` | Uptime (duration, s) |
+| `helix_modem_ds_channels_locked`, `helix_modem_ds_channels` | DS Channels Locked / DS Channels |
+| `helix_modem_us_channels_locked`, `helix_modem_us_channels` | US Channels Locked / US Channels |
+| `helix_modem_ds_power_avg` | DS Power Avg |
+| `helix_modem_uncorrectable_1h`, `helix_modem_correctable_1h` | Codewords in the last hour (history on) |
+| `helix_modem_signal_quality` | Signal Quality (`good` / `marginal` / `bad`) |
+| `helix_modem_modem_reachable` | Modem Reachable (binary sensor, connectivity) |
+
+Per-channel sensors (`helix_modem_ds<id>_snr`, `helix_modem_ds<id>_power`,
+`helix_modem_us<id>_power`): `MQTT_PER_CHANNEL=legacy` (default, as 1.x) = the first 4 downstream
+channels in page order + every upstream channel; `all`; `none`. Sensors of channels that disappear
+are removed from Home Assistant.
+
+## Upgrading from 1.x
+
+Nothing to do: entities, entity ids and history are kept. What you will notice:
+
+* the device title is now read from the modem (`MQTT_DEVICE_LABEL="Videotron Helix Modem"` keeps the old one);
+* values the modem does not give are `unknown`, not `0`; during outages entities are `unavailable`;
+* the codeword totals drop once (1.x counted the primary channel's duplicated counters twice);
+* the new entities above appear.
+
+## Examples
+
+Dashboard card:
+
+```yaml
+type: entities
+title: Cable modem
+entities:
+  - binary_sensor.helix_modem_modem_reachable
+  - sensor.helix_modem_signal_quality
+  - sensor.helix_modem_ds_snr_min
+  - sensor.helix_modem_ds_power_min
+  - sensor.helix_modem_ds_power_max
+  - sensor.helix_modem_us_power_max
+  - sensor.helix_modem_uncorrectable_codewords_1_h
+```
+
+Entity ids depend on your install: check them under Settings > Devices > the modem.
+
+Automation: notify when the signal turns bad for 15 minutes.
+
+```yaml
+alias: Cable modem signal bad
+triggers:
+  - trigger: state
+    entity_id: sensor.helix_modem_signal_quality
+    to: bad
+    for: "00:15:00"
+actions:
+  - action: notify.notify
+    data:
+      message: >-
+        Cable modem signal is bad: DS SNR min {{ states('sensor.helix_modem_ds_snr_min') }} dB,
+        US power max {{ states('sensor.helix_modem_us_power_max') }} dBmV.

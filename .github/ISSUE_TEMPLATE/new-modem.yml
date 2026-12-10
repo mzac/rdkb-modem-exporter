@@ -1,0 +1,45 @@
+name: New modem / firmware
+description: Help support another gateway by sharing a sanitized capture of its page.
+labels: [new-modem]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Capture with `rdkb-modem-exporter capture --out page.html` (**not** `--raw`), then read
+        the file. See [docs/fixtures.md](https://github.com/mzac/rdkb-modem-exporter/blob/main/docs/fixtures.md).
+  - type: input
+    id: model
+    attributes:
+      label: Model and product type
+      description: e.g. CommScope TG4482A (XB7)
+    validations: {required: true}
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware
+    validations: {required: true}
+  - type: input
+    id: isp
+    attributes:
+      label: ISP and mode
+      description: e.g. Rogers Ignite, bridge mode
+    validations: {required: true}
+  - type: textarea
+    id: result
+    attributes:
+      label: What the exporter shows
+      description: "`rdkb-modem-exporter once --pretty --html page.html`, or the UI's Parser notes line"
+      render: json
+  - type: textarea
+    id: capture
+    attributes:
+      label: Sanitized capture
+      description: Attach page.html (drag the file here).
+    validations: {required: true}
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: Privacy
+      options:
+        - label: I read the file and it holds no password, Wi-Fi name or key, serial number, MAC or public IP address.
+          required: true
