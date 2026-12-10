@@ -50,6 +50,14 @@ waits before logging in again), `unexpected_page` (no channel tables: not the st
 | `rdkb_modem_uptime_seconds` | gauge | | Modem uptime |
 | `rdkb_modem_downstream_channels` / `_locked` | gauge | | Downstream channels listed / locked |
 | `rdkb_modem_upstream_channels` / `_locked` | gauge | | Upstream channels listed / locked |
+| `rdkb_modem_boot_timestamp_seconds` | gauge | | Unix time the modem booted: poll time minus uptime, held steady (moves only when it differs by more than 120 s) |
+| `rdkb_modem_reboots_total` | counter | | Uptime resets seen by this process since it started (not persisted: a counter may reset) |
+| `rdkb_modem_cm_registered` | gauge | | 1 when all seven registration steps are Complete; absent when the firmware does not show them |
+| `rdkb_modem_cm_init_step_complete` | gauge | `step` | 1 per Complete step: `hardware`, `downstream`, `ranging`, `dhcp`, `tod`, `config`, `registration` |
+| `rdkb_modem_primary_downstream_channel` | gauge | | Channel ID of the primary downstream channel |
+| `rdkb_modem_dhcp_lease_remaining_seconds` | gauge | `family` (`4`) | Time left on the WAN DHCP lease (absent when blank, e.g. bridge mode IPv6) |
+| `rdkb_modem_bridge_mode` | gauge | | 1 in bridge mode |
+| `rdkb_modem_events_total` | counter | `kind`, `severity` | Derived events since this process started |
 
 The WAN IP is never a metric.
 

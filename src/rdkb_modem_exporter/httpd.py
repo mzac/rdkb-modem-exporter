@@ -207,6 +207,7 @@ class Handler(BaseHTTPRequestHandler):
                 200 if ok else 503, b"ok\n" if ok else b"not ready\n", "text/plain", head=head
             )
         if path == "/metrics":
+            ctx.state.note_metrics_scrape()
             return self._send(200, metrics.render(ctx.registry), metrics.CONTENT_TYPE, head=head)
         if path.startswith("/api/"):
             return self._api(path, query, now, head)
@@ -290,7 +291,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, ctx.storage.polls(start, end), head)
         if path == "/api/v1/events":
             self._history_on()
-            return self._json(200, {"events": ctx.storage.events(api.parse_limit(query))}, head)
+            limit, since = api.parse_events(query, now)
+            rows = ctx.storage.events(limit, since)
+            return self._json(200, {"events": api.build_events(rows)}, head)
         self._error(404, "not found", head)
 
 

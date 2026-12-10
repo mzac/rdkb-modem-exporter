@@ -11,6 +11,8 @@ NOW = 1_800_000_000.0
 
 # name (without _total for counters) -> (type, label names)
 ALWAYS = {
+    "rdkb_modem_reboots": ("counter", set()),
+    "rdkb_modem_events": ("counter", set()),
     "rdkb_modem_exporter_build_info": ("gauge", {"version"}),
     "rdkb_modem_up": ("gauge", set()),
     "rdkb_modem_last_scrape_timestamp_seconds": ("gauge", set()),
@@ -31,6 +33,8 @@ ALWAYS = {
     "rdkb_modem_db_write_errors": ("counter", set()),
 }
 STALE_GATED = {
+    "rdkb_modem_boot_timestamp_seconds": ("gauge", set()),
+    "rdkb_modem_bridge_mode": ("gauge", set()),
     "rdkb_modem_info": (
         "gauge",
         {"vendor", "model", "product_type", "firmware", "hardware_version"},

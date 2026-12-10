@@ -44,3 +44,12 @@ Nothing to do. After the first good poll the exporter re-sends discovery:
 
 1.x had no metrics; add a scrape job (see the README) and, if you like, the alert rules and the
 Grafana dashboard.
+
+## From 2.0.x to 2.1
+
+* The history database is migrated in place on first start (schema 1 to 2; all rows are kept).
+  **2.0.x treats a newer schema as corrupt**: going back to 2.0.x moves the file aside as
+  `modem.db.corrupt-<time>` and starts a fresh history (copy `modem.db` first if you may go back).
+* The uncorrectable-codeword ratio is `good` below 1e-6 (it was `marginal` for a single codeword):
+  the Home Assistant `Signal Quality` sensor and the UI header colour now stay `good` on a healthy modem.
+* Every Home Assistant entity and `unique_id` from 1.x and 2.0 is unchanged.

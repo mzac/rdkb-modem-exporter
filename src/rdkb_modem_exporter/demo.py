@@ -18,10 +18,12 @@ import time
 from collections.abc import Mapping
 
 from rdkb_modem_exporter.config import Config
+from rdkb_modem_exporter.events import severity_of
 from rdkb_modem_exporter.models import (
     DownstreamChannel,
     ModemInfo,
     PollResult,
+    RegStep,
     Snapshot,
     UpstreamChannel,
 )
@@ -32,6 +34,24 @@ log = logging.getLogger(__name__)
 HISTORY_STEP = 300  # seconds between the generated historical polls
 WRAP32 = 1 << 32
 OFDM_IDS = (159, 160)
+
+
+_STEPS = (
+    ("hardware", "Initialize hardware"),
+    ("downstream", "Acquire downstream channel"),
+    ("ranging", "Upstream ranging"),
+    ("dhcp", "DHCP bound"),
+    ("tod", "Set time of day"),
+    ("config", "Configuration file download"),
+    ("registration", "Registration"),
+)
+
+
+def _registration(complete: int = 7) -> tuple[RegStep, ...]:
+    return tuple(
+        RegStep(k, label, "Complete" if i < complete else "In Progress", i < complete)
+        for i, (k, label) in enumerate(_STEPS)
+    )
 
 
 class DemoModem:
@@ -170,6 +190,11 @@ class DemoModem:
             firmware="Prod_24.2_PD",
             vendor="Technicolor",
             product_type="XB7",
+            registration=_registration(complete=4 if rebooted else 7),
+            primary_downstream=1,
+            dhcp_lease_remaining_s=int((self.boot + 6 * 86400 - ts) % (2 * 86400 + 3600) + 600),
+            bridge_mode=True,
+            local_time=ts - 5 * 3600,
         )
         snap = Snapshot(ts, info, tuple(ds), tuple(us))
         dur = round(rng.uniform(3.6, 5.4) + (3 if burst else 0), 2)
@@ -257,8 +282,9 @@ def run_demo(
         while not stop.is_set():
             ts = time.time()
             res = modem.step(ts, dt=interval)
-            app.storage.record(res)
+            events = app.storage.record(res)
             state.update(res)
+            state.add_events([(k, severity_of(k, d)) for k, d in events])
             state.set_schedule(ts + interval, None)
             state.set_db(True, 0, app.storage.db_info()["size_bytes"])
             state.beat()

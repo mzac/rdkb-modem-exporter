@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import threading
 import time
 from dataclasses import dataclass, field
@@ -40,6 +41,11 @@ class StateView:
     backoff_seconds: float = 0.0
     circuit_open: bool = False
     requests: dict = field(default_factory=dict)  # page -> {buckets, sum, count, timeouts}
+    reboots: int = 0
+    event_counts: dict = field(default_factory=dict)  # (kind, severity) -> n since start
+    metrics_last_scrape: float | None = None
+    extended: dict = field(default_factory=dict)  # section -> data read from the extra pages
+    pages: dict = field(default_factory=dict)  # page -> status
 
 
 @dataclass
@@ -73,6 +79,13 @@ class State:
         self._db_size: int | None = None
         self._backoff_seconds = 0.0
         self._circuit_open = False
+        self._boot_ts: float | None = None
+        self._last_uptime: int | None = None
+        self._reboots = 0
+        self._event_counts: dict[tuple[str, str], int] = {}
+        self._metrics_scrape: float | None = None
+        self._extended: dict = {}
+        self._pages: dict = {}
         self._requests = {
             p: {"buckets": [0] * len(REQUEST_BUCKETS), "sum": 0.0, "count": 0, "timeouts": 0}
             for p in PAGES
@@ -97,7 +110,7 @@ class State:
             self._last_attempt = result.ts
             self._last_duration = result.duration_s
             if result.ok and result.snapshot is not None:
-                self._snapshot = result.snapshot
+                self._snapshot = self._with_boot(result.snapshot)
                 self._up = True
                 self._last_success = result.ts
                 self._last_reason = ""
@@ -115,6 +128,37 @@ class State:
                 self._failures += 1
                 self._scrapes["error"] += 1
                 self._errors[result.reason if result.reason in self._errors else "internal"] += 1
+
+    def _with_boot(self, snap: Snapshot) -> Snapshot:
+        """Stabilised boot time (ts - uptime wobbles with the page's fetch time: keep the stored
+        value unless it moves by more than 120 s) and the count of restarts seen by this process."""
+        up = snap.info.uptime_seconds
+        if up is None:
+            return snap
+        boot = snap.ts - up
+        if self._last_uptime is not None and up < self._last_uptime - 60:
+            self._reboots += 1
+        self._last_uptime = up
+        if self._boot_ts is None or abs(boot - self._boot_ts) > 120:
+            self._boot_ts = boot
+        return dataclasses.replace(
+            snap, info=dataclasses.replace(snap.info, boot_ts=int(self._boot_ts))
+        )
+
+    def add_events(self, events) -> None:
+        """Count derived events by (kind, severity): ``events`` = [(kind, severity), ...]."""
+        with self._lock:
+            for kind, sev in events:
+                self._event_counts[(kind, sev)] = self._event_counts.get((kind, sev), 0) + 1
+
+    def note_metrics_scrape(self) -> None:
+        with self._lock:
+            self._metrics_scrape = self.clock()
+
+    def set_extended(self, extended: dict, pages: dict) -> None:
+        with self._lock:
+            self._extended = extended
+            self._pages = pages
 
     def set_logins(self, logins: dict) -> None:
         with self._lock:
@@ -180,6 +224,11 @@ class State:
                 last_failure_since=self._failure_since,
                 backoff_seconds=self._backoff_seconds,
                 circuit_open=self._circuit_open,
+                reboots=self._reboots,
+                event_counts=dict(self._event_counts),
+                metrics_last_scrape=self._metrics_scrape,
+                extended=dict(self._extended),
+                pages=dict(self._pages),
                 requests={
                     p: {**r, "buckets": list(r["buckets"])} for p, r in self._requests.items()
                 },

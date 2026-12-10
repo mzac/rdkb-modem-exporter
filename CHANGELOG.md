@@ -13,6 +13,19 @@ All notable changes. Versions follow [Semantic Versioning](https://semver.org/).
 * **`rdkb-modem-exporter demo`**: the real UI on seeded synthetic data (10 days of history, no modem
   contacted), and `scripts/screenshots.py` to regenerate the README screenshots.
 
+### Added (data)
+* Fields read from the status page that is fetched anyway (no extra request): the seven registration
+  steps, primary downstream channel, DHCP lease remaining, bridge mode, a stabilised boot time.
+  New metrics `rdkb_modem_boot_timestamp_seconds`, `_reboots_total`, `_cm_registered`,
+  `_cm_init_step_complete{step}`, `_primary_downstream_channel`, `_dhcp_lease_remaining_seconds`,
+  `_bridge_mode`, `_events_total{kind,severity}`; alert `RdkbModemNotRegistered`.
+* Events have a severity, a source and an incident id (all events of one poll share it) and a human
+  `title`; new derived kinds: `registration_changed`, `primary_channel_changed`, `firmware_changed`,
+  `signal_band_changed` (must hold for 2 polls), `power_jump` (>= 3 dB between polls), `uncorrectable_burst`
+  (+ `_end` after 3 clean polls), `lease_renewed`, `bridge_mode_changed`. `GET /api/v1/events?range=<s>`.
+  The history database moves to schema 2 on first start (rows are kept; **a downgrade to 2.0.x moves
+  the file aside as `modem.db.corrupt-*` and starts a fresh history**).
+
 ### Changed
 * Web login hardening: after 5 wrong attempts an address is answered `429` + `Retry-After` at once
   (also for the right password) until 60 s after its last failure; at most 16 requests sleep at once;

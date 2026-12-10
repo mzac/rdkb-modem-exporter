@@ -10,6 +10,7 @@ from pathlib import Path
 
 from rdkb_modem_exporter.client import LoginRejected, ModemClient, ModemError
 from rdkb_modem_exporter.config import Config
+from rdkb_modem_exporter.events import severity_of
 from rdkb_modem_exporter.models import ModemInfo, PollResult, Snapshot, summarize
 from rdkb_modem_exporter.parser import NoChannelTables, ParseError, parse_network_setup
 from rdkb_modem_exporter.sanitize import SanitizeAbort, sanitize_html
@@ -229,6 +230,7 @@ class Poller:
                 log.exception("storage failure")
         for kind, detail in events:
             log.info("event %s %s", kind, detail)
+        self.state.add_events([(k, severity_of(k, d)) for k, d in events])
         if self.mqtt is not None:
             try:
                 self.mqtt.publish(result)
