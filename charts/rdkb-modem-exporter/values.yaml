@@ -1,0 +1,126 @@
+image:
+  repository: ghcr.io/mzac/rdkb-modem-exporter
+  tag: ""                 # default: .Chart.AppVersion
+  digest: ""              # sha256:... -> image is repository:tag@digest
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+modem:
+  url: http://10.0.0.1
+  username: admin
+  tlsVerify: false        # only for https:// (the modem's certificate is self-signed)
+  timeout: 30             # read timeout in s: slow page renders are normal on these gateways
+  connectTimeout: 5
+  requestGap: 1.0         # pause in s between two requests to the modem
+  sessionMode: reuse      # reuse = keep one admin session; per_poll = login + logout every poll
+  loginMinInterval: 300   # at most one login per this many seconds
+  backoffMax: 900         # cap in s of the exponential poll backoff after failures
+  breakerThreshold: 3     # consecutive failures that pause polling (circuit breaker)
+  password: ""            # ONLY for non-GitOps installs: the chart then creates a Secret from it. Prefer existingSecret
+pollInterval: 120         # seconds between polls, minimum 60
+pollJitter: 10            # +/- percent random jitter on every poll delay
+staleAfter: ""            # seconds after which the last snapshot is no longer exported; "" = default
+exposeWanIp: true
+logLevel: INFO
+logFormat: text
+
+history:
+  enabled: true
+  retentionDays: 30
+  maxSizeMb: 256
+
+mqtt:
+  enabled: false
+  host: ""
+  port: 1883
+  tls: false
+  tlsInsecure: false
+  discoveryPrefix: homeassistant
+  deviceName: helix_modem   # topic/unique-id stem: keep the 1.x default so HA entities survive
+  deviceLabel: ""           # HA device title; empty = vendor + model read from the modem
+  perChannel: legacy
+  username: ""            # plain env value (not a secret); empty = key MQTT_USERNAME of the Secret
+  password: ""            # like modem.password: only for the chart-made Secret
+
+existingSecret: ""        # name of a Secret you created; wins over modem.password / mqtt.password
+secretKeys:
+  modemPassword: MODEM_PASSWORD
+  mqttUsername: MQTT_USERNAME
+  mqttPassword: MQTT_PASSWORD
+
+extraEnv: []              # extra container env entries (list of name/value or valueFrom)
+
+persistence:
+  enabled: true           # false -> emptyDir (history lost at pod restart)
+  existingClaim: ""
+  storageClass: ""        # "" = cluster default; "-" = storageClassName: ""
+  accessModes: [ReadWriteOnce]
+  size: 1Gi
+  keep: false             # true: `helm uninstall` leaves the PVC (history) in place
+  annotations: {}
+
+service:
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+
+httpRoute:
+  enabled: false
+  parentRefs: []          # [{name: ..., namespace: ..., sectionName: ...}]
+  hostnames: []
+  annotations: {}
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts: []               # [{host: ..., paths: [{path: /, pathType: Prefix}]}]
+  tls: []
+
+metrics:
+  serviceMonitor:         # monitoring.coreos.com/v1
+    enabled: false
+    interval: 60s
+    scrapeTimeout: 10s
+    labels: {}
+  vmServiceScrape:        # operator.victoriametrics.com/v1beta1
+    enabled: false
+    interval: 60s
+    scrapeTimeout: 10s
+    labels: {}
+rules:
+  prometheusRule: {enabled: false, labels: {}}
+  vmRule: {enabled: false, labels: {}}
+  extraGroups: []         # appended to the shipped groups
+grafanaDashboard:
+  enabled: false
+  namespace: ""           # default: release namespace
+  labels: {grafana_dashboard: "1"}
+  annotations: {}
+
+serviceAccount: {create: true, name: "", annotations: {}}
+podAnnotations: {}
+podLabels: {}
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile: {type: RuntimeDefault}
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: {drop: [ALL]}
+resources:
+  requests: {cpu: 20m, memory: 96Mi}
+  limits: {memory: 256Mi}     # no CPU limit on purpose
+livenessProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 30, timeoutSeconds: 5, failureThreshold: 3}
+readinessProbe: {httpGet: {path: /readyz, port: http}, periodSeconds: 15, timeoutSeconds: 5, failureThreshold: 3}
+startupProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 5, failureThreshold: 12}
+terminationGracePeriodSeconds: 30
+nodeSelector: {}
+tolerations: []
+affinity: {}
+priorityClassName: ""

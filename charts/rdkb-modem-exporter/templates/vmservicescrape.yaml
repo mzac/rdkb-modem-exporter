@@ -1,0 +1,20 @@
+{{- if .Values.metrics.vmServiceScrape.enabled }}
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  name: {{ include "rdkb.fullname" . }}
+  labels:
+    {{- include "rdkb.labels" . | nindent 4 }}
+    {{- with .Values.metrics.vmServiceScrape.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "rdkb.selectorLabels" . | nindent 6 }}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: {{ .Values.metrics.vmServiceScrape.interval }}
+      scrapeTimeout: {{ .Values.metrics.vmServiceScrape.scrapeTimeout }}
+{{- end }}

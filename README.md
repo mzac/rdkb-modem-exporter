@@ -1,190 +1,301 @@
-# Videotron Helix Modem Stats for Home Assistant
+# rdkb-modem-exporter
 
-Scrapes signal statistics from Videotron Helix (Technicolor CGM4331COM / XB7) cable modems and publishes them to Home Assistant via MQTT with autodiscovery.
+[![CI](https://github.com/mzac/rdkb-modem-exporter/actions/workflows/ci.yml/badge.svg)](https://github.com/mzac/rdkb-modem-exporter/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/mzac/rdkb-modem-exporter)](https://github.com/mzac/rdkb-modem-exporter/releases)
+[![Image](https://img.shields.io/badge/image-ghcr.io%2Fmzac%2Frdkb--modem--exporter-blue)](https://github.com/mzac/rdkb-modem-exporter/pkgs/container/rdkb-modem-exporter)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-## Features
+Prometheus exporter, live web UI and Home Assistant (MQTT) bridge for **RDK-B cable gateways**:
+the Xfinity / Rogers / Cox / Shaw / Videotron XB6, XB7 and XB8 (Technicolor and
+Arris-CommScope). It logs in to the gateway's local admin page, reads the DOCSIS channel tables
+(power, SNR/MER, lock state, codeword errors) and serves them as Prometheus metrics, a JSON API,
+a small web UI with history charts, and Home Assistant MQTT discovery.
 
-- **Downstream Channel Monitoring**: SNR, Power Level, Frequency, Lock Status, Modulation
-- **Upstream Channel Monitoring**: Power Level, Frequency, Symbol Rate, Channel Type
-- **Error Tracking**: Correctable and Uncorrectable Codewords
-- **Summary Sensors**: Min/Max/Avg for SNR and Power levels
-- **Home Assistant Autodiscovery**: Sensors appear automatically in HA
-- **Docker Support**: Easy deployment with Docker Compose
+Formerly **`helix_modem_stats`** (1.x, Home Assistant only). The old repository name redirects
+here. 1.x never published an image, so there is nothing to deprecate; Home Assistant entities
+keep their ids and history. Upgrading: [docs/upgrading.md](docs/upgrading.md).
 
-## Supported Hardware
+* One small container (Python, non-root, read-only), one request to the modem at a time, one admin session.
+* `/metrics` for Prometheus / VictoriaMetrics, alert rules and a Grafana dashboard included.
+* Web UI: current levels colour-coded against common DOCSIS guidance, 1 h to 30 d history, events.
+* Home Assistant via MQTT discovery, compatible with 1.x entities.
+* Helm chart (OCI), kustomize manifests, Docker Compose. Images for amd64 and arm64.
 
-- **Videotron Helix** modem (Technicolor CGM4331COM / XB7)
-- Tested with firmware: `Prod_23.2_231009`
-- Should work with similar XB7-based modems from other ISPs (Rogers, Comcast)
+## Supported hardware
 
-## Quick Start
+| Gateway | ISPs | Status |
+|---|---|---|
+| **XB7: Technicolor CGM4331COM**, firmware Prod_24.2_PD, bridge mode | Videotron Helix | **Tested** on a real device (fixture in `tests/fixtures/real/`) |
+| XB7: CommScope TG4482A | Xfinity xFi, Rogers Ignite, Cox Panoramic, Shaw BlueCurve | Untested |
+| XB6: Arris TG3482G, Technicolor CGM4140COM | Xfinity, Rogers, Cox, Shaw | Untested |
+| XB8: Technicolor CGM4981COM | Xfinity, Rogers | Untested |
 
-### Option 1: Docker (Recommended)
+"Untested" means nobody has confirmed it yet: the parser is tolerant and the page layout is shared
+by RDK-B firmware, so it may well work. Please [send a sanitized capture](#contributing-a-fixture).
 
-1. **Clone or copy the files**
+Notes:
 
-2. **Create your `.env` file**:
-   ```bash
-   cp .env.example .env
-   # Edit .env with your credentials
-   ```
+* The default address is `http://10.0.0.1` (the gateway's admin page).
+* Some ISPs lock or hide the admin UI. If `/network_setup.jst` is not reachable, this exporter
+  cannot help.
+* **Bridge mode** (the tested setup) still exposes the page; router mode may differ.
+* On CGM4331COM Prod_24.2_PD the error table repeats the last OFDM channel's counters in the
+  **primary channel's** column, so the primary channel (16 there) has **no codeword counters**
+  (`n/a`); the parser detects this and says so in its notes.
+* The codeword counters are 32-bit and wrap about once a day on a busy channel; the exporter
+  handles the wrap (see [docs/metrics.md](docs/metrics.md)).
 
-3. **Edit `docker-compose.yml`** with your settings:
-   - `MODEM_HOST`: Your modem's IP (usually `10.0.0.1`)
-   - `MQTT_HOST`: Your Home Assistant IP or hostname
+## Being gentle with your modem
 
-4. **Start the container**:
-   ```bash
-   docker-compose up -d
-   ```
+These gateways have small CPUs and serve their admin page slowly (4-5 s). The exporter is the
+only thing that talks to the modem, and it does so conservatively:
 
-5. **Check logs**:
-   ```bash
-   docker-compose logs -f
-   ```
+* One poll every `POLL_INTERVAL` seconds (default 120, **minimum 60**, +/- `POLL_JITTER` %).
+* One request at a time, `MODEM_REQUEST_GAP` (1 s) apart. Per poll: at most 1 login and 2 page loads.
+* The admin session is **reused** (`MODEM_SESSION_MODE=reuse`): normally one login per run. A new
+  login is made only when the modem dropped the session, and **never more often than
+  `MODEM_LOGIN_MIN_INTERVAL`** (300 s); until then the poll reports `session_expired` and waits.
+* Failed polls back off exponentially up to `MODEM_BACKOFF_MAX` (900 s); after
+  `MODEM_BREAKER_THRESHOLD` (3) failures in a row it polls only at that slow rate until the modem
+  answers. A rejected password backs off 5, 10, 20, 40, then 60 min: repeated bad logins can lock
+  the account.
+* Timeouts: 5 s to connect, 30 s to read. The session is logged out on shutdown.
+* Nothing in the UI, API or `/metrics` triggers a request to the modem.
 
-### Option 2: Run Directly with Python
+`MODEM_SESSION_MODE=per_poll` logs in and out every poll: it frees the admin page for your browser
+between polls but costs a login each time.
 
-1. **Install dependencies**:
-   ```bash
-   pip install -r requirements.txt
-   ```
+## Quick start
 
-2. **Test the scraper**:
-   ```bash
-   python helix_scraper.py --password YOUR_PASSWORD --pretty
-   ```
+### Docker
 
-3. **Run the MQTT publisher**:
-   ```bash
-   python mqtt_publisher.py \
-     --modem-password YOUR_MODEM_PASSWORD \
-     --mqtt-host YOUR_HA_IP \
-     --poll-interval 300
-   ```
+```sh
+cat > modem.env <<'EOF'
+MODEM_PASSWORD='your-admin-password'
+EOF
+chmod 600 modem.env
+docker run -d --name modem --restart unless-stopped --env-file modem.env \
+  -p 8080:8080 -v modem-data:/data --read-only --tmpfs /tmp --cap-drop ALL \
+  ghcr.io/mzac/rdkb-modem-exporter:2
+```
 
-### Option 3: Home Assistant Add-on
+Open <http://localhost:8080>; Prometheus scrapes <http://localhost:8080/metrics>. Use an env file
+rather than `-e MODEM_PASSWORD=...` typed into a shared shell.
 
-Copy the files to your Home Assistant `/config` directory and run as a local add-on or use the AppDaemon integration.
+### Docker Compose
+
+```sh
+cp .env.example .env        # set MODEM_PASSWORD (single quotes if it contains $)
+docker compose up -d
+```
+
+[compose.yml](compose.yml) runs the image read-only, without capabilities, with a named volume
+for the history.
+
+### Kubernetes: Helm
+
+```sh
+kubectl create namespace modem
+kubectl -n modem create secret generic modem-exporter \
+  --from-literal=MODEM_PASSWORD='your-admin-password'
+helm install modem oci://ghcr.io/mzac/charts/rdkb-modem-exporter --version 2.0.0 \
+  -n modem --set existingSecret=modem-exporter
+```
+
+The chart can also create an HTTPRoute or Ingress, a ServiceMonitor or VMServiceScrape, the alert
+rules (PrometheusRule / VMRule) and a Grafana dashboard ConfigMap; see the
+[chart README](charts/rdkb-modem-exporter/README.md). It never generates secrets, so it works
+unchanged with Argo CD.
+
+### Kubernetes: kustomize
+
+```sh
+kubectl create namespace modem
+kubectl -n modem create secret generic rdkb-modem-exporter \
+  --from-literal=MODEM_PASSWORD='your-admin-password'
+kubectl -n modem apply -k deploy/kubernetes
+```
+
+`deploy/kubernetes` also holds a `prometheusrule.yaml` and a `vmrule.yaml` to add to the
+kustomization if you use the Prometheus or VictoriaMetrics operator.
+
+### Without containers
+
+`pip install .` (Python 3.11+), then `MODEM_PASSWORD=... rdkb-modem-exporter serve`.
+
+Subcommands: `serve` (default), `once [--pretty] [--html FILE]` (one poll, JSON to stdout; with
+`--html` it parses a saved page and never contacts the modem), `capture --out FILE`,
+`healthcheck`, `version`.
 
 ## Configuration
 
-### Environment Variables
+All settings are environment variables. Only `MODEM_PASSWORD` (or `MODEM_PASSWORD_FILE`) is required.
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `MODEM_HOST` | `10.0.0.1` | Modem IP address |
-| `MODEM_USERNAME` | `admin` | Modem login username |
-| `MODEM_PASSWORD` | (required) | Modem login password |
-| `MQTT_HOST` | `localhost` | MQTT broker host |
-| `MQTT_PORT` | `1883` | MQTT broker port |
-| `MQTT_USERNAME` | (optional) | MQTT username |
-| `MQTT_PASSWORD` | (optional) | MQTT password |
-| `POLL_INTERVAL` | `300` | Polling interval in seconds |
-| `DEVICE_NAME` | `helix_modem` | Device name for MQTT topics |
+| Variable | Default | Meaning |
+|---|---|---|
+| `MODEM_URL` | `http://10.0.0.1` | Modem address (`MODEM_HOST` is the 1.x fallback) |
+| `MODEM_USERNAME` | `admin` | Lower-cased before sending |
+| `MODEM_PASSWORD` / `MODEM_PASSWORD_FILE` | | The admin password (or a file holding it); never logged |
+| `MODEM_TLS_VERIFY` | `false` | For `https://` modems with self-signed certificates |
+| `MODEM_TIMEOUT` | `30` | Read timeout in seconds |
+| `MODEM_CONNECT_TIMEOUT` | `5` | Connect timeout in seconds |
+| `MODEM_REQUEST_GAP` | `1.0` | Seconds between two modem requests |
+| `MODEM_SESSION_MODE` | `reuse` | `reuse` or `per_poll` |
+| `MODEM_LOGIN_MIN_INTERVAL` | `300` | Minimum seconds between logins |
+| `MODEM_BACKOFF_MAX` | `900` | Cap of the failure backoff |
+| `MODEM_BREAKER_THRESHOLD` | `3` | Consecutive failures before polling slows to the cap |
+| `POLL_INTERVAL` | `120` | Seconds between polls (minimum 60) |
+| `POLL_JITTER` | `10` | Random +/- percent on each delay |
+| `STALE_AFTER` | max(3 x `POLL_INTERVAL`, 600) | Seconds after which the last snapshot is no longer exported |
+| `LISTEN_ADDR` | `0.0.0.0` | HTTP bind address |
+| `LISTEN_PORT` | `8080` | HTTP port |
+| `EXPOSE_WAN_IP` | `true` | Include the WAN IP in the API, MQTT and events (never in metrics) |
+| `LOG_LEVEL` / `LOG_FORMAT` | `INFO` / `text` | `text` or `json` |
+| `DEBUG_SAVE_HTML` | `false` | On parse failures, save a sanitized page to the data dir |
+| `DATA_DIR` | `/data` | Where `modem.db` lives |
+| `HISTORY_ENABLED` | `true` | Keep history in SQLite (UI charts, 1 h / 24 h error windows) |
+| `RETENTION_DAYS` | `30` | History retention |
+| `DB_MAX_MB` | `256` | Size cap; oldest data is dropped first |
+| `MQTT_HOST` | unset | **MQTT is off unless this is set** |
+| `MQTT_PORT` | `1883` | |
+| `MQTT_USERNAME` / `MQTT_PASSWORD` | | |
+| `MQTT_TLS` / `MQTT_TLS_INSECURE` | `false` | |
+| `MQTT_DISCOVERY_PREFIX` | `homeassistant` | |
+| `DEVICE_NAME` | `helix_modem` | Only the MQTT topic prefix and unique-id stem (not a title); keep it so Home Assistant entities survive |
+| `MQTT_DEVICE_LABEL` | (from the modem) | Home Assistant device title; default = vendor + model read from the modem, e.g. `Technicolor CGM4331COM (XB7)` |
+| `MQTT_PER_CHANNEL` | `legacy` | `legacy` (first 4 downstream + all upstream), `all`, `none` |
 
-### Command Line Arguments
+## Web UI and API
 
-```bash
-python mqtt_publisher.py --help
-```
+| Path | What |
+|---|---|
+| `/` | Web UI: status pill, cards, channel tables, history charts, events, signal-level legend |
+| `/metrics` | Prometheus metrics |
+| `/healthz` | Liveness: the app and its poller are alive. **Never** fails because the modem is down |
+| `/readyz` | Readiness |
+| `/api/v1/current` | Last snapshot with bands, summary and error windows |
+| `/api/v1/status` | Poller state, schedule, request timings, config (no secrets) |
+| `/api/v1/history?metric=&range=` | History series (`ds_snr`, `ds_power`, `us_power`, `errors_rate`, `locked`, ...) |
+| `/api/v1/polls`, `/api/v1/events`, `/api/v1/thresholds` | Poll log, events, the signal-level table |
 
-## Sensors Created
+The UI and API have **no login** by design and are read-only. Keep them on your LAN or behind your
+reverse proxy's authentication.
 
-### Summary Sensors
-- `sensor.helix_modem_internet_status` - Internet connection status
-- `sensor.helix_modem_uptime` - System uptime
-- `sensor.helix_modem_wan_ip` - WAN IP address
-- `sensor.helix_modem_ds_snr_min/max/avg` - Downstream SNR summary
-- `sensor.helix_modem_ds_power_min/max` - Downstream power summary
-- `sensor.helix_modem_us_power_min/max/avg` - Upstream power summary
-- `sensor.helix_modem_uncorrectable` - Total uncorrectable codewords
-- `sensor.helix_modem_correctable` - Total correctable codewords
-
-### Per-Channel Sensors (first 4 downstream + all upstream)
-- `sensor.helix_modem_ds1_snr` / `sensor.helix_modem_ds1_power`
-- `sensor.helix_modem_us1_power` / `sensor.helix_modem_us2_power` / etc.
-
-## Signal Level Reference
-
-### Downstream
-| Metric | Ideal | Acceptable | Poor |
-|--------|-------|------------|------|
-| SNR (dB) | > 35 | 30-35 | < 30 |
-| Power (dBmV) | -7 to +7 | -10 to +10 | < -10 or > +10 |
-
-### Upstream
-| Metric | Ideal | Acceptable | Poor |
-|--------|-------|------------|------|
-| Power (dBmV) | 35-49 | 30-54 | < 30 or > 54 |
-
-## Example Home Assistant Dashboard
-
-```yaml
-type: entities
-title: Helix Modem Status
-entities:
-  - entity: sensor.helix_modem_internet_status
-  - entity: sensor.helix_modem_uptime
-  - entity: sensor.helix_modem_wan_ip
-  - type: divider
-  - entity: sensor.helix_modem_ds_snr_min
-    name: DS SNR (Min)
-  - entity: sensor.helix_modem_ds_snr_max
-    name: DS SNR (Max)
-  - entity: sensor.helix_modem_ds_power_min
-    name: DS Power (Min)
-  - entity: sensor.helix_modem_ds_power_max
-    name: DS Power (Max)
-  - type: divider
-  - entity: sensor.helix_modem_us_power_avg
-    name: US Power (Avg)
-  - entity: sensor.helix_modem_uncorrectable
-    name: Uncorrectable Errors
-```
-
-## Example Automation (Alert on Signal Issues)
+## Prometheus and Grafana
 
 ```yaml
-automation:
-  - alias: "Alert on Modem Signal Issues"
-    trigger:
-      - platform: numeric_state
-        entity_id: sensor.helix_modem_ds_snr_min
-        below: 30
-        for:
-          minutes: 5
-      - platform: numeric_state
-        entity_id: sensor.helix_modem_us_power_max
-        above: 52
-        for:
-          minutes: 5
-    action:
-      - service: notify.mobile_app
-        data:
-          title: "Modem Signal Alert"
-          message: "Cable modem signal quality is degraded"
+scrape_configs:
+  - job_name: modem
+    scrape_interval: 60s
+    static_configs:
+      - targets: ["modem-exporter.lan:8080"]
 ```
+
+Scraping more often than `POLL_INTERVAL` is harmless: `/metrics` never calls the modem.
+
+* **Alert rules:** `deploy/alerts/rdkb-modem-exporter.rules.yaml` (plain Prometheus rule file:
+  add it to `rule_files:`), or `deploy/kubernetes/{prometheusrule,vmrule}.yaml`, or the chart's
+  `rules.*` values. Every rule works per exporter (`job`, `instance`) and with any job name.
+* **Grafana dashboard:** import `deploy/grafana/rdkb-modem-exporter.json` (Dashboards > New >
+  Import) or set `grafanaDashboard.enabled` in the chart for the sidecar. Pick the exporter with
+  the *Exporter* variable.
+* Metric reference: [docs/metrics.md](docs/metrics.md).
+
+| Metric | Meaning |
+|---|---|
+| `rdkb_modem_up` | 1 if the last poll succeeded |
+| `rdkb_modem_downstream_snr_db{channel}` | Downstream SNR / MER (dB) |
+| `rdkb_modem_downstream_power_dbmv{channel}` | Downstream receive power (dBmV) |
+| `rdkb_modem_upstream_power_dbmv{channel}` | Upstream transmit power (dBmV) |
+| `rdkb_modem_downstream_codewords_total{channel,state}` | Unerrored / corrected / uncorrectable codewords |
+| `rdkb_modem_downstream_channels_locked`, `rdkb_modem_upstream_channels_locked` | Locked channel counts |
+| `rdkb_modem_internet_up`, `rdkb_modem_uptime_seconds` | As reported by the modem |
+| `rdkb_modem_scrape_errors_total{reason}`, `rdkb_modem_logins_total{result}` | Exporter health |
+
+## Home Assistant
+
+Set `MQTT_HOST` (plus `MQTT_USERNAME` / `MQTT_PASSWORD` if your broker needs them). The exporter
+publishes MQTT discovery; a device appears with the summary sensors, per-channel sensors and a
+*Modem Reachable* binary sensor. Upgrading from 1.x keeps every entity and its history.
+Entity list, examples and upgrade notes: [docs/home-assistant.md](docs/home-assistant.md).
+
+## Signal levels
+
+The UI and alerts colour values with commonly cited guidance (DOCSIS 3.0 SC-QAM, DOCSIS 3.1 PHY
+minimum CNR for OFDM). They are guidelines, not your ISP's provisioning limits.
+
+| Measure | Good | Marginal | Bad |
+|---|---|---|---|
+| Downstream power, SC-QAM and OFDM (dBmV) | -7 to +7 | -10 to -7, +7 to +10 | below -10 or above +10 |
+| Downstream SNR, SC-QAM 256-QAM (dB) | >= 33 | 30 to 33 | < 30 |
+| Downstream MER, OFDM (dB) | >= 38 | 34 to 38 | < 34 |
+| Upstream power, SC-QAM (dBmV) | 35 to 49 | 30 to 35, 49 to 52 | < 30 or > 52 |
+| Uncorrectable codeword ratio | 0 | > 0 and < 1e-4 | >= 1e-4 |
 
 ## Troubleshooting
 
-### "Login failed" error
-- Verify your modem password
-- Make sure you can access `http://10.0.0.1` in a browser
-- Check if the modem is in bridge mode (some features may be limited)
+* **`login_rejected`**: wrong password, or the modem locked the account. The exporter backs off
+  (up to 1 h) and will not hammer it. Fix the secret, then restart.
+* **`session_expired`**: the modem ended the session (often because someone logged in to the admin
+  page) less than `MODEM_LOGIN_MIN_INTERVAL` after the last login; the exporter waits, then logs in.
+* **Cannot log in from your browser**: the exporter holds the admin session. Stop it for a moment,
+  or set `MODEM_SESSION_MODE=per_poll`. `capture` and `once` (without `--html`) also log in: they
+  open a second admin session while the service runs.
+* **`unexpected_page` / `parse_error`**, or missing values after a firmware update: look at the
+  *Parser notes* line in the UI, then [contribute a fixture](#contributing-a-fixture).
+* **Stale data / gaps in Grafana**: per-channel series disappear `STALE_AFTER` seconds after the
+  last good poll. That is intended: the gap is the outage.
+* **MQTT entities `unavailable`**: the exporter or broker is down, or polls are failing; check
+  `/api/v1/status`.
+* **`permission denied` on `/data`**: the container runs as uid 10001. A bind-mounted directory
+  must be writable by it: `sudo chown 10001:10001 ./data`. Named volumes need nothing.
+* **Password with `$` in a compose `.env`**: wrap it in single quotes (`MODEM_PASSWORD='pa$$word'`),
+  otherwise Compose expands it.
+* **HTTPS modems**: `MODEM_URL=https://10.0.0.1`; certificates are not verified unless
+  `MODEM_TLS_VERIFY=true` (gateways use self-signed certificates). Untested on real hardware.
+* **The page is slow (> 20 s)**: raise `POLL_INTERVAL` and `MODEM_TIMEOUT`; check
+  `rdkb_modem_request_duration_seconds`.
 
-### Sensors not appearing in Home Assistant
-- Check MQTT integration is configured in HA
-- Verify MQTT broker connectivity
-- Look for discovery messages in MQTT Explorer
+## Contributing a fixture
 
-### Session timeout issues
-The modem has a 14-minute session timeout. The scraper creates a new session for each poll, so this shouldn't be an issue unless your poll interval is very short.
+```sh
+docker run --rm -it --env-file modem.env -v "$PWD:/out" ghcr.io/mzac/rdkb-modem-exporter:2 \
+  capture --out /out/page.html
+```
 
-## License
+`capture` logs in once and saves the stats page after removing everything that is not on an
+allow-list: every form value whose label is not a known-safe field, input and textarea values,
+scripts, comments, MACs, public IPv4/IPv6 addresses. It aborts if your password is still in the
+output. **Read the file before sharing it**, then open a *New modem* issue with it and your model,
+firmware and ISP. Details: [docs/fixtures.md](docs/fixtures.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
-MIT License - feel free to modify and share!
+## Security
 
-## Credits
+* The UI, API and `/metrics` are unauthenticated and read-only; nothing in them can reach the modem.
+* Traffic to the modem is plain HTTP by default because that is what the gateway serves on the LAN.
+* The admin password is read from the environment or a file and never logged, stored, or exposed.
+* Never stored or exported: serial numbers, MAC addresses, Wi-Fi names or keys. The WAN IP is in the
+  API, MQTT and events only while `EXPOSE_WAN_IP=true` (and never a metric).
+* The container runs as a non-root user with a read-only root filesystem. Images and charts carry
+  build provenance attestations: `gh attestation verify oci://ghcr.io/mzac/rdkb-modem-exporter:2.0.0 --owner mzac`.
 
-Developed for Videotron Helix customers who want better visibility into their cable modem performance.
+Report vulnerabilities privately: [SECURITY.md](SECURITY.md).
+
+**Publishing note (maintainers):** both GHCR packages, `rdkb-modem-exporter` and
+`charts/rdkb-modem-exporter`, must be made public after the first release, or pulls need
+credentials. See [RELEASING.md](RELEASING.md).
+
+## Development
+
+```sh
+python -m venv .venv && . .venv/bin/activate
+pip install --require-hashes -r requirements-dev.txt
+pip install --no-deps -e . && ruff check . && ruff format --check . && pytest -q
+rdkb-modem-exporter once --pretty --html tests/fixtures/real/prod_24.2_PD.html   # no modem needed
+scripts/check-sync.sh   # versions and the copied dashboards/rules agree
+```
+
+More in [CONTRIBUTING.md](CONTRIBUTING.md); releases: [RELEASING.md](RELEASING.md).
+
+License: MIT, see [LICENSE](LICENSE). Bundled uPlot is MIT (`static/vendor/LICENSE.uPlot`).
+Changes: [CHANGELOG.md](CHANGELOG.md).

@@ -1,0 +1,195 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: rdkb-modem-exporter
+spec:
+  groups:
+    - name: rdkb-modem-exporter.exporter
+      rules:
+        - alert: RdkbModemExporterDown
+          # any job name: a target that exported rdkb_modem_exporter_build_info in the last day
+          expr: (up == 0) and on(job, instance) (max_over_time(rdkb_modem_exporter_build_info[1d]) > 0)
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: rdkb-modem-exporter is not being scraped
+            description: "The exporter target {{ $labels.instance }} has been down for 10 minutes."
+        - alert: RdkbModemUnreachable
+          # 2h10m covers the slowest retry (MODEM_BACKOFF_MAX up to 1 h, jitter): the window is
+          # never empty while the modem stays down; rdkb_modem_up == 1 ends it on recovery
+          expr: >-
+            (rdkb_modem_up == 0)
+            and on(job, instance)
+            (sum by (job, instance) (increase(rdkb_modem_scrape_errors_total{reason=~"unreachable|timeout|http_error"}[2h10m])) > 0)
+          for: 10m
+          labels: {severity: critical}
+          annotations:
+            summary: Cable modem does not answer
+            description: "No successful poll of the modem for 10 minutes (unreachable, timeout or HTTP error). The modem may be rebooting or down."
+        - alert: RdkbModemNoData
+          expr: time() - rdkb_modem_last_scrape_success_timestamp_seconds > 1800
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: No modem data for 30 minutes
+            description: "Last successful poll was {{ $value | humanizeDuration }} ago."
+        - alert: RdkbModemLoginRejected
+          # the login backoff grows to 1 h: a 30 m window would clear between attempts
+          expr: >-
+            (rdkb_modem_up == 0)
+            and on(job, instance)
+            (sum by (job, instance) (increase(rdkb_modem_logins_total{result="rejected"}[2h10m])) > 0)
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: Modem rejects the exporter's login
+            description: "The modem refused the admin login. Check the MODEM_PASSWORD Secret; the exporter backs off up to 1 hour between attempts."
+        - alert: RdkbModemParseError
+          expr: sum by (job, instance) (increase(rdkb_modem_scrape_errors_total{reason=~"parse_error|unexpected_page"}[30m])) > 2
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: Modem status page cannot be parsed
+            description: "The page was fetched but not understood (firmware update?). Capture a fixture and update the parser."
+        - alert: RdkbModemPollingPaused
+          expr: rdkb_modem_circuit_open == 1
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: Polling paused, the modem looks overloaded or down
+            description: "Several polls in a row failed with timeouts or connection errors; the exporter now polls every MODEM_BACKOFF_MAX seconds until the modem answers."
+        - alert: RdkbModemSlowResponses
+          expr: histogram_quantile(0.9, sum by (job, instance, le) (rate(rdkb_modem_request_duration_seconds_bucket{page="stats"}[1h]))) > 20
+          for: 30m
+          labels: {severity: warning}
+          annotations:
+            summary: The modem's status page takes more than 20 s to render
+            description: "90th percentile {{ $value }} s. Raise POLL_INTERVAL and MODEM_TIMEOUT, or reboot the modem."
+  
+    - name: rdkb-modem-exporter.signal
+      rules:
+        - alert: RdkbModemInternetDown
+          expr: rdkb_modem_internet_up == 0
+          for: 5m
+          labels: {severity: critical}
+          annotations:
+            summary: Modem reports Internet not active
+        - alert: RdkbModemDownstreamChannelsUnlocked
+          expr: (rdkb_modem_downstream_channels - rdkb_modem_downstream_channels_locked) > 0
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "{{ $value }} downstream channel(s) not locked"
+        - alert: RdkbModemDownstreamChannelsLost
+          expr: rdkb_modem_downstream_channels_locked < 0.75 * max_over_time(rdkb_modem_downstream_channels_locked[7d])
+          for: 15m
+          labels: {severity: critical}
+          annotations:
+            summary: Modem lost more than a quarter of its downstream channels
+            description: "{{ $value }} locked now versus the 7-day maximum."
+        - alert: RdkbModemUpstreamChannelsLost
+          expr: rdkb_modem_upstream_channels_locked < max_over_time(rdkb_modem_upstream_channels_locked[7d])
+          for: 30m
+          labels: {severity: warning}
+          annotations:
+            summary: Modem is in upstream partial service
+            description: "{{ $value }} upstream channel(s) locked, fewer than the 7-day maximum."
+        - alert: RdkbModemNoUpstream
+          expr: rdkb_modem_upstream_channels_locked == 0
+          for: 5m
+          labels: {severity: critical}
+          annotations:
+            summary: Modem has no locked upstream channel
+        - alert: RdkbModemDownstreamSnrLow
+          expr: >-
+            count by (job, instance) (
+              (rdkb_modem_downstream_snr_db < 33)
+              and on(job, instance, channel) (rdkb_modem_downstream_locked == 1)
+              and on(job, instance, channel) rdkb_modem_downstream_channel_info{type!="ofdm"}
+            ) >= 2
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "{{ $value }} downstream SC-QAM channels have SNR under 33 dB"
+        - alert: RdkbModemDownstreamSnrCritical
+          expr: >-
+            count by (job, instance) (
+              (rdkb_modem_downstream_snr_db < 30)
+              and on(job, instance, channel) (rdkb_modem_downstream_locked == 1)
+              and on(job, instance, channel) rdkb_modem_downstream_channel_info{type!="ofdm"}
+            ) >= 1
+          for: 15m
+          labels: {severity: critical}
+          annotations:
+            summary: "{{ $value }} downstream SC-QAM channel(s) have SNR under 30 dB"
+        - alert: RdkbModemOfdmMerLow
+          expr: (rdkb_modem_downstream_snr_db < 34) and on(job, instance, channel) rdkb_modem_downstream_channel_info{type="ofdm"}
+          for: 30m
+          labels: {severity: warning}
+          annotations:
+            summary: "OFDM channel {{ $labels.channel }} MER is {{ $value }} dB (under 34)"
+        - alert: RdkbModemDownstreamPowerOutOfRange
+          expr: count by (job, instance) ((abs(rdkb_modem_downstream_power_dbmv) > 10) and on(job, instance, channel) (rdkb_modem_downstream_locked == 1)) >= 1
+          for: 30m
+          labels: {severity: warning}
+          annotations:
+            summary: "{{ $value }} downstream channel(s) outside -10..+10 dBmV"
+        - alert: RdkbModemUpstreamPowerHigh
+          expr: >-
+            max by (job, instance) (
+              rdkb_modem_upstream_power_dbmv
+              and on(job, instance, channel) rdkb_modem_upstream_channel_info{type="sc-qam"}
+            ) > 51
+          for: 30m
+          labels: {severity: warning}
+          annotations:
+            summary: "Upstream transmit power {{ $value }} dBmV (over 51): the modem has no headroom left"
+        - alert: RdkbModemUpstreamPowerLow
+          expr: >-
+            min by (job, instance) (
+              rdkb_modem_upstream_power_dbmv
+              and on(job, instance, channel) rdkb_modem_upstream_channel_info{type="sc-qam"}
+              and on(job, instance, channel) (rdkb_modem_upstream_locked == 1)
+            ) < 30
+          for: 30m
+          labels: {severity: warning}
+          annotations:
+            summary: "Upstream transmit power {{ $value }} dBmV (under 30)"
+  
+    - name: rdkb-modem-exporter.errors
+      rules:
+        - record: rdkb_modem:downstream_uncorrectable_ratio:rate15m
+          expr: >-
+            sum by (job, instance) (rate(rdkb_modem_downstream_codewords_total{state="uncorrectable"}[15m]))
+            /
+            clamp_min(sum by (job, instance) (rate(rdkb_modem_downstream_codewords_total[15m])), 1)
+        - alert: RdkbModemUncorrectableCodewords
+          expr: rdkb_modem:downstream_uncorrectable_ratio:rate15m > 1e-4
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: Downstream uncorrectable codeword ratio above 1e-4
+            description: "Ratio {{ $value }} over 15 minutes: visible packet loss is likely."
+        - alert: RdkbModemUncorrectableCodewordsCritical
+          expr: rdkb_modem:downstream_uncorrectable_ratio:rate15m > 1e-3
+          for: 10m
+          labels: {severity: critical}
+          annotations:
+            summary: Downstream uncorrectable codeword ratio above 1e-3
+        - alert: RdkbModemChannelUncorrectables
+          expr: >-
+            (
+              rate(rdkb_modem_downstream_codewords_total{state="uncorrectable"}[30m])
+              / on(job, instance, channel) clamp_min(sum by (job, instance, channel) (rate(rdkb_modem_downstream_codewords_total[30m])), 1)
+            ) > 1e-3
+          for: 30m
+          labels: {severity: warning}
+          annotations:
+            summary: "Downstream channel {{ $labels.channel }} uncorrectable ratio {{ $value }}"
+        - alert: RdkbModemRebooted
+          expr: rdkb_modem_uptime_seconds < 900 and rdkb_modem_uptime_seconds offset 30m > 900
+          for: 1m
+          labels: {severity: warning}
+          annotations:
+            summary: Cable modem rebooted
+            description: "Modem uptime is {{ $value | humanizeDuration }}."

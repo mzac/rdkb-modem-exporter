@@ -1,0 +1,7 @@
+# Dev and CI tools. Compile (in a Python 3.13 environment):
+#   pip install pip-tools==7.7.0
+#   pip-compile --generate-hashes --strip-extras -o requirements-dev.txt requirements-dev.in
+-r requirements.in
+pytest==9.2.0
+pytest-cov==7.1.0
+ruff==0.17.7

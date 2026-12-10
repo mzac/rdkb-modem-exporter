@@ -1,0 +1,30 @@
+rdkb-modem-exporter {{ .Chart.AppVersion }} installed.
+
+Web UI and API (no login: put it behind your proxy's auth):
+{{- if .Values.httpRoute.enabled }}
+  HTTPRoute hostnames: {{ join ", " .Values.httpRoute.hostnames }}
+{{- else if .Values.ingress.enabled }}
+  Ingress hosts: {{ range .Values.ingress.hosts }}{{ .host }} {{ end }}
+{{- else }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "rdkb.fullname" . }} 8080:{{ .Values.service.port }}
+  then open http://127.0.0.1:8080
+{{- end }}
+
+Modem password:
+{{- if .Values.existingSecret }}
+  read from the Secret "{{ .Values.existingSecret }}" (key {{ .Values.secretKeys.modemPassword }}).
+{{- else }}
+  the chart rendered a Secret from modem.password. Prefer an existing Secret created with
+    kubectl create secret generic <name> --from-literal={{ .Values.secretKeys.modemPassword }}='...'
+  and set existingSecret. Do not use `kubectl apply` for Secrets you type by hand.
+{{- end }}
+
+Being gentle with the modem: poll every {{ .Values.pollInterval }} s (minimum 60), one request at a time.
+
+Monitoring objects enabled:
+{{- if .Values.metrics.serviceMonitor.enabled }} ServiceMonitor{{ end }}
+{{- if .Values.metrics.vmServiceScrape.enabled }} VMServiceScrape{{ end }}
+{{- if .Values.rules.prometheusRule.enabled }} PrometheusRule{{ end }}
+{{- if .Values.rules.vmRule.enabled }} VMRule{{ end }}
+{{- if .Values.grafanaDashboard.enabled }} Grafana dashboard ConfigMap{{ end }}
+{{- if not (or .Values.metrics.serviceMonitor.enabled .Values.metrics.vmServiceScrape.enabled .Values.rules.prometheusRule.enabled .Values.rules.vmRule.enabled .Values.grafanaDashboard.enabled) }} none{{ end }}

@@ -1,0 +1,321 @@
+"use strict";
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const RANGES = [["1 h", 3600], ["6 h", 21600], ["24 h", 86400], ["7 d", 604800], ["30 d", 2592000]];
+  const state = { range: 86400, current: null, status: null, charts: [], sort: { ds: ["freq", 1], us: ["freq", 1] }, thresholds: null, lastOk: 0 };
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = text;
+    return e;
+  }
+  async function get(path) {
+    const r = await fetch(path, { cache: "no-store" });
+    if (!r.ok) {
+      let msg = r.status;
+      try { msg = (await r.json()).error || msg; } catch (e) { /* ignore */ }
+      const err = new Error(String(msg)); err.status = r.status; throw err;
+    }
+    return r.json();
+  }
+  const num = (v, d) => (v === null || v === undefined ? "n/a" : Number(v).toFixed(d === undefined ? 1 : d));
+  const mhz = (v) => (v ? String(Math.round(v / 1e5) / 10) : "n/a");
+  const int = (v) => (v === null || v === undefined ? "n/a" : Number(v).toLocaleString());
+  function ago(s) {
+    if (s === null || s === undefined) return "never";
+    if (s < 90) return Math.round(s) + " s ago";
+    if (s < 5400) return Math.round(s / 60) + " min ago";
+    return (s / 3600).toFixed(1) + " h ago";
+  }
+  function dur(s) {
+    if (s === null || s === undefined) return "n/a";
+    const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+    return (d ? d + " d " : "") + h + " h " + m + " min";
+  }
+  const stamp = (t) => (t ? new Date(t * 1000).toLocaleString() : "n/a");
+  const bandTitle = (b, lab) => b + (lab ? ": " + lab : "");
+
+  /* ---------- header, banner, cards ---------- */
+  function renderHeader() {
+    const c = state.current, s = state.status;
+    if (!c || !s) return;
+    $("version").textContent = "v" + s.version;
+    const m = c.modem || {};
+    const model = [m.vendor, m.model, m.product_type && m.model && m.product_type !== m.model ? "(" + m.product_type + ")" : m.product_type && !m.model ? m.product_type : null]
+      .filter(Boolean).join(" ");
+    $("modem").textContent = [model, m.firmware].filter(Boolean).join(", ");
+    const p = s.poller;
+    let text = "OK", cls = "good";
+    if (c.ts === null) { text = "WAITING FOR FIRST POLL"; cls = "na"; }
+    else if (p.circuit_open) { text = "PAUSED: MODEM NOT ANSWERING"; cls = "bad"; }
+    else if (p.consecutive_failures > 0) {
+      if (p.last_reason === "login_rejected") text = "LOGIN REJECTED";
+      else if (p.last_reason === "session_expired") { text = "SESSION ENDED: WAITING TO LOG IN"; cls = "marginal"; }
+      else if (["unreachable", "timeout", "http_error"].includes(p.last_reason)) text = "MODEM UNREACHABLE";
+      else text = "POLL FAILING";
+      if (cls === "good") cls = "bad";
+    } else if (c.stale) { text = "STALE"; cls = "marginal"; }
+    else if (c.summary && c.summary.worst_band === "bad") cls = "bad";
+    else if (c.summary && c.summary.worst_band === "marginal") cls = "marginal";
+    const pill = $("pill"); pill.textContent = text; pill.className = "pill " + cls;
+    const b = $("banner");
+    if (p.consecutive_failures > 0) {
+      let msg = "Last poll failed: " + p.last_reason + (p.last_detail ? " (" + p.last_detail + ")" : "") +
+        ", " + p.consecutive_failures + " in a row" + (p.failing_since ? " since " + stamp(p.failing_since) : "") + ".";
+      const left = p.next_poll ? Math.max(0, Math.round(p.next_poll - Date.now() / 1000)) : null;
+      if (p.backoff_seconds && left !== null) msg += " Next poll in about " + left + " s (backing off).";
+      if (p.backoff_until) msg += " Login paused until " + stamp(p.backoff_until) + ".";
+      if (c.ts) msg += " Showing data from " + stamp(c.ts) + ".";
+      b.textContent = msg; b.hidden = false;
+    } else if (p.backoff_until) {
+      b.textContent = "Login paused until " + stamp(p.backoff_until) + ".";
+      b.hidden = false;
+    } else { b.hidden = true; }
+    // parser notes: on untested firmware the most useful line on the page
+    const notes = $("notes"), w = c.warnings || [];
+    notes.replaceChildren();
+    if (w.length) {
+      notes.appendChild(el("strong", "", "Parser notes: "));
+      notes.appendChild(document.createTextNode(w.join("; ")));
+    }
+    notes.hidden = !w.length;
+    tickAge();
+  }
+  function tickAge() {
+    const c = state.current;
+    if (!c || c.ts === null) { $("updated").textContent = ""; return; }
+    $("updated").textContent = "updated " + ago(Date.now() / 1000 - c.ts);
+  }
+  function card(title, value, sub, band) {
+    const d = el("div", "card " + (band || "na"));
+    d.appendChild(el("div", "t", title));
+    d.appendChild(el("div", "v", value));
+    if (sub) d.appendChild(el("div", "s", sub));
+    return d;
+  }
+  function renderCards() {
+    const c = state.current, s = state.status, box = $("cards");
+    box.replaceChildren();
+    if (!c || !c.summary) return;
+    const m = c.modem, u = c.summary, ds = c.downstream, us = c.upstream;
+    const worst = (arr, key) => {
+      const order = { na: -1, good: 0, marginal: 1, bad: 2 };
+      let w = "na"; for (const x of arr) if (order[x[key]] > order[w]) w = x[key]; return w;
+    };
+    box.appendChild(card("Internet", m.internet_status || "n/a", m.wan_ipv4 || "", m.internet_up === null ? "na" : (m.internet_up ? "good" : "bad")));
+    box.appendChild(card("Uptime", dur(m.uptime_seconds), m.uptime_text || "", "na"));
+    box.appendChild(card("Downstream channels", u.ds_locked + " / " + u.ds_total + " locked", "", u.ds_total && u.ds_locked < u.ds_total ? "bad" : (u.ds_total ? "good" : "na")));
+    box.appendChild(card("Downstream SNR", num(u.ds_snr_min) + " dB min", "avg " + num(u.ds_snr_avg) + ", max " + num(u.ds_snr_max), worst(ds, "snr_band")));
+    box.appendChild(card("Downstream power", num(u.ds_power_min) + " .. " + num(u.ds_power_max) + " dBmV", "avg " + num(u.ds_power_avg), worst(ds, "power_band")));
+    box.appendChild(card("Upstream channels", u.us_locked + " / " + u.us_total + " locked", "", u.us_total && u.us_locked < u.us_total ? "bad" : (u.us_total ? "good" : "na")));
+    box.appendChild(card("Upstream power", num(u.us_power_min) + " .. " + num(u.us_power_max) + " dBmV", "avg " + num(u.us_power_avg), worst(us, "power_band")));
+    const e = u.errors;
+    if (e) {
+      box.appendChild(card("Corrected codewords", int(e["1h"].corrected) + " (1 h)", int(e["24h"].corrected) + " (24 h)", "na"));
+      const r = e["1h"].uncorrectable_ratio;
+      box.appendChild(card("Uncorrectable codewords", int(e["1h"].uncorrectable) + " (1 h)",
+        int(e["24h"].uncorrectable) + " (24 h), ratio " + (r === null ? "n/a" : r.toExponential(1)), e["1h"].band));
+    } else {
+      box.appendChild(card("Codewords (total)", int(u.total_corrected) + " corrected", int(u.total_uncorrectable) + " uncorrectable", "na"));
+    }
+    const p = s.poller, rq = p.requests || {};
+    const st = rq.stats && rq.stats.avg_s !== null ? "stats page " + num(rq.stats.avg_s) + " s" : "";
+    box.appendChild(card("Poller", num(p.last_duration_s) + " s", st + " | scrapes ok " + p.scrapes.success + ", failed " + p.scrapes.error, p.consecutive_failures ? "bad" : "good"));
+  }
+
+  /* ---------- tables ---------- */
+  function renderTable(id, cols, rows, key) {
+    const t = $(id); t.replaceChildren();
+    const [sk, dir] = state.sort[key];
+    const col = cols.find((c) => c.k === sk) || cols[0];
+    rows = rows.slice().sort((a, b) => {
+      const x = col.v(a), y = col.v(b);
+      if (x === null || x === undefined) return 1;
+      if (y === null || y === undefined) return -1;
+      return (x < y ? -1 : x > y ? 1 : 0) * dir;
+    });
+    const tr = el("tr");
+    for (const c of cols) {
+      const th = el("th", "", c.t + (c.k === sk ? (dir > 0 ? " ▲" : " ▼") : ""));
+      const sortBy = () => { state.sort[key] = [c.k, c.k === sk ? -dir : 1]; renderTables(); };
+      th.tabIndex = 0;
+      th.setAttribute("aria-sort", c.k === sk ? (dir > 0 ? "ascending" : "descending") : "none");
+      th.addEventListener("click", sortBy);
+      th.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); sortBy(); } });
+      tr.appendChild(th);
+    }
+    const thead = el("thead"); thead.appendChild(tr); t.appendChild(thead);
+    const tb = el("tbody");
+    for (const r of rows) {
+      const row = el("tr");
+      for (const c of cols) {
+        const td = el("td", c.band ? r[c.band] || "na" : "", c.f(r));
+        if (c.band) td.title = bandTitle(r[c.band] || "na");
+        row.appendChild(td);
+      }
+      tb.appendChild(row);
+    }
+    t.appendChild(tb);
+  }
+  const lock = (r) => (r.locked === null ? "?" : r.locked ? "Locked" : "Not locked");
+  function renderTables() {
+    const c = state.current; if (!c) return;
+    const d = (r, w, f) => (r[w] ? int(r[w][f]) : "n/a");
+    renderTable("ds", [
+      { k: "ch", t: "Ch", v: (r) => r.channel_id, f: (r) => r.channel_id },
+      { k: "lock", t: "Lock", v: (r) => r.locked, f: lock },
+      { k: "freq", t: "Freq (MHz)", v: (r) => r.frequency_hz, f: (r) => mhz(r.frequency_hz) },
+      { k: "mod", t: "Modulation", v: (r) => r.modulation, f: (r) => r.modulation || "n/a" },
+      { k: "pw", t: "Power (dBmV)", v: (r) => r.power_dbmv, f: (r) => num(r.power_dbmv), band: "power_band" },
+      { k: "snr", t: "SNR (dB)", v: (r) => r.snr_db, f: (r) => num(r.snr_db), band: "snr_band" },
+      { k: "cor", t: "Corrected", v: (r) => r.corrected, f: (r) => int(r.corrected) },
+      { k: "unc", t: "Uncorrectable", v: (r) => r.uncorrectable, f: (r) => int(r.uncorrectable) },
+      { k: "c1", t: "Δ corr 1 h", v: (r) => r.d1h && r.d1h.corrected, f: (r) => d(r, "d1h", "corrected") },
+      { k: "c24", t: "Δ corr 24 h", v: (r) => r.d24h && r.d24h.corrected, f: (r) => d(r, "d24h", "corrected") },
+      { k: "u1", t: "Δ uncorr 1 h", v: (r) => r.d1h && r.d1h.uncorrectable, f: (r) => d(r, "d1h", "uncorrectable") },
+      { k: "u24", t: "Δ uncorr 24 h", v: (r) => r.d24h && r.d24h.uncorrectable, f: (r) => d(r, "d24h", "uncorrectable") },
+    ], c.downstream, "ds");
+    renderTable("us", [
+      { k: "ch", t: "Ch", v: (r) => r.channel_id, f: (r) => r.channel_id },
+      { k: "lock", t: "Lock", v: (r) => r.locked, f: lock },
+      { k: "freq", t: "Freq (MHz)", v: (r) => r.frequency_hz, f: (r) => mhz(r.frequency_hz) },
+      { k: "sym", t: "Symbol rate", v: (r) => r.symbol_rate, f: (r) => int(r.symbol_rate) },
+      { k: "mod", t: "Modulation", v: (r) => r.modulation, f: (r) => r.modulation || "n/a" },
+      { k: "type", t: "Type", v: (r) => r.channel_type, f: (r) => r.channel_type || "n/a" },
+      { k: "pw", t: "Power (dBmV)", v: (r) => r.power_dbmv, f: (r) => num(r.power_dbmv), band: "power_band" },
+    ], c.upstream, "us");
+  }
+
+  /* ---------- history charts ---------- */
+  const LINES = {
+    ds_snr: [30, 33], ds_power: [-10, -7, 7, 10], us_power: [30, 35, 49, 52],
+  };
+  function color(i, n) { return "hsl(" + Math.round((360 * i) / Math.max(n, 1)) + " 65% 50%)"; }
+  function destroyCharts() { for (const c of state.charts) c.destroy(); state.charts = []; $("charts").replaceChildren(); }
+  function addChart(title, t, series, opts) {
+    const box = el("div", "chart"); box.appendChild(el("h3", "", title));
+    const plot = el("div", "plot"); box.appendChild(plot); $("charts").appendChild(box);
+    if (!t.length) { plot.appendChild(el("p", "muted", "no data in this range yet")); return; }
+    const n = series.length;
+    const many = n > 6;
+    const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const axis = dark ? "#8b949e" : "#59636e", grid = dark ? "#30363d" : "#e6e8eb";
+    const o = {
+      width: Math.max(plot.clientWidth || 400, 280), height: 220,
+      cursor: { sync: { key: "rdkb" }, focus: { prox: 30 } },
+      focus: { alpha: 0.3 },
+      legend: { show: true, live: !many },
+      scales: { x: { time: true } },
+      axes: [{ stroke: axis, grid: { stroke: grid } }, { stroke: axis, grid: { stroke: grid }, label: opts.unit || "" }],
+      series: [{}].concat(series.map((s, i) => Object.assign({
+        label: s.label, stroke: s.color || color(i, n), width: many ? 1 : 1.5, spanGaps: false,
+      }, s.extra || {}))),
+      hooks: opts.lines ? { draw: [(u) => {
+        const ctx = u.ctx; ctx.save(); ctx.strokeStyle = "rgba(128,128,128,0.5)"; ctx.setLineDash([4, 4]);
+        for (const v of opts.lines) {
+          const y = Math.round(u.valToPos(v, "y", true));
+          if (y < u.bbox.top || y > u.bbox.top + u.bbox.height) continue;
+          ctx.beginPath(); ctx.moveTo(u.bbox.left, y); ctx.lineTo(u.bbox.left + u.bbox.width, y); ctx.stroke();
+        }
+        ctx.restore();
+      }] } : {},
+    };
+    const u = new uPlot(o, [t].concat(series.map((s) => s.values)), plot);
+    u._box = plot;
+    state.charts.push(u);
+  }
+  function fromHistory(h) { return h.series.map((s) => ({ label: s.label, values: s.values })); }
+  async function loadCharts() {
+    if (state.status && !state.status.config.history_enabled) { $("nohistory").hidden = false; $("ranges").hidden = true; return; }
+    const end = Math.floor(Date.now() / 1000), rng = state.range;
+    let data;
+    try {
+      const metrics = ["ds_snr", "ds_power", "us_power", "errors_rate", "locked"];
+      data = await Promise.all(metrics.map((m) => get("api/v1/history?metric=" + m + "&range=" + rng + "&end=" + end)));
+      data.push(await get("api/v1/polls?range=" + rng));
+    } catch (e) {
+      if (e.status === 404) { $("nohistory").hidden = false; $("ranges").hidden = true; }
+      return;
+    }
+    destroyCharts();
+    addChart("Downstream SNR / MER (dB)", data[0].t, fromHistory(data[0]), { unit: "dB", lines: LINES.ds_snr });
+    addChart("Downstream power (dBmV)", data[1].t, fromHistory(data[1]), { unit: "dBmV", lines: LINES.ds_power });
+    addChart("Upstream power (dBmV)", data[2].t, fromHistory(data[2]), { unit: "dBmV", lines: LINES.us_power });
+    addChart("Codeword errors per minute", data[3].t, fromHistory(data[3]).map((s, i) => Object.assign(s, { color: i ? "#cf222e" : "#1f6feb" })), { unit: "per min" });
+    addChart("Locked channels", data[4].t, fromHistory(data[4]).map((s) => Object.assign(s, { extra: { paths: uPlot.paths.stepped({ align: 1 }) } })), { unit: "channels" });
+    const p = data[5];
+    addChart("Poll duration (s) and failed polls", p.t, [
+      { label: "duration (s)", values: p.duration_s, color: "#1f6feb" },
+      { label: "failed poll", values: p.ok.map((v, i) => (v === 0 ? p.duration_s[i] : null)), color: "#cf222e", extra: { width: 0, points: { show: true, size: 9, fill: "#cf222e" } } },
+    ], { unit: "s" });
+  }
+  async function loadEvents() {
+    const t = $("events"); t.replaceChildren();
+    let ev;
+    try { ev = (await get("api/v1/events?limit=50")).events; } catch (e) { return; }
+    const head = el("tr"); for (const h of ["Time", "Kind", "Detail"]) head.appendChild(el("th", "", h));
+    const thead = el("thead"); thead.appendChild(head); t.appendChild(thead);
+    const tb = el("tbody");
+    for (const e of ev) { const r = el("tr"); r.appendChild(el("td", "", stamp(e.ts))); r.appendChild(el("td", "", e.kind)); r.appendChild(el("td", "", e.detail)); tb.appendChild(r); }
+    t.appendChild(tb);
+  }
+  async function loadLegend() {
+    try { state.thresholds = await get("api/v1/thresholds"); } catch (e) { return; }
+    const t = $("legend"); t.replaceChildren();
+    const head = el("tr"); for (const h of ["Measure", "Good", "Marginal", "Bad", "Notes"]) head.appendChild(el("th", "", h));
+    const thead = el("thead"); thead.appendChild(head); t.appendChild(thead);
+    const tb = el("tbody");
+    for (const r of state.thresholds.rows) {
+      const row = el("tr"); row.appendChild(el("td", "", r.measure));
+      row.appendChild(el("td", "good", r.good)); row.appendChild(el("td", "marginal", r.marginal));
+      row.appendChild(el("td", "bad", r.bad)); row.appendChild(el("td", "", r.notes)); tb.appendChild(row);
+    }
+    t.appendChild(tb); $("legendnote").textContent = state.thresholds.note;
+  }
+
+  /* ---------- refresh ---------- */
+  async function refreshLive() {
+    try {
+      const [c, s] = await Promise.all([get("api/v1/current"), get("api/v1/status")]);
+      state.current = c; state.status = s; $("appdown").hidden = true;
+      renderHeader(); renderCards(); renderTables();
+    } catch (e) { $("appdown").hidden = false; }
+  }
+  async function refreshSlow() { await Promise.all([loadCharts(), loadEvents()]); }
+  function buildRanges() {
+    const box = $("ranges");
+    for (const [label, secs] of RANGES) {
+      const b = el("button", secs === state.range ? "on" : "", label);
+      b.addEventListener("click", () => {
+        state.range = secs;
+        for (const x of box.children) x.className = "";
+        b.className = "on"; loadCharts();
+      });
+      box.appendChild(b);
+    }
+  }
+  function limitRanges() {
+    const keep = state.status ? state.status.config.retention_days * 86400 : 2592000;
+    for (const b of $("ranges").children) {
+      const secs = RANGES.find((r) => r[0] === b.textContent)[1];
+      b.hidden = secs > keep;
+    }
+  }
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      for (const u of state.charts) u.setSize({ width: Math.max(u._box.clientWidth || 400, 280), height: 220 });
+    }, 200);
+  });
+  async function init() {
+    buildRanges(); loadLegend();
+    await refreshLive(); limitRanges(); await refreshSlow();
+    setInterval(() => { if (!document.hidden) tickAge(); }, 1000);
+    setInterval(() => { if (!document.hidden) refreshLive(); }, 30000);
+    setInterval(() => { if (!document.hidden) refreshSlow(); }, 300000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshLive(); });
+  }
+  init();
+})();

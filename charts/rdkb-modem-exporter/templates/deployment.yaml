@@ -1,0 +1,147 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "rdkb.fullname" . }}
+  labels:
+    {{- include "rdkb.labels" . | nindent 4 }}
+spec:
+  replicas: 1   # one poller only: two would double the load on the modem
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "rdkb.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "rdkb.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- if or .Values.podAnnotations (include "rdkb.chartSecret" .) }}
+      annotations:
+        {{- if include "rdkb.chartSecret" . }}
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- end }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "rdkb.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: rdkb-modem-exporter
+          image: {{ include "rdkb.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - {name: MODEM_URL, value: {{ .Values.modem.url | quote }}}
+            - {name: MODEM_USERNAME, value: {{ .Values.modem.username | quote }}}
+            - {name: MODEM_TLS_VERIFY, value: {{ .Values.modem.tlsVerify | quote }}}
+            - {name: MODEM_TIMEOUT, value: {{ .Values.modem.timeout | quote }}}
+            - {name: MODEM_CONNECT_TIMEOUT, value: {{ .Values.modem.connectTimeout | quote }}}
+            - {name: MODEM_REQUEST_GAP, value: {{ .Values.modem.requestGap | quote }}}
+            - {name: MODEM_SESSION_MODE, value: {{ .Values.modem.sessionMode | quote }}}
+            - {name: MODEM_LOGIN_MIN_INTERVAL, value: {{ .Values.modem.loginMinInterval | quote }}}
+            - {name: MODEM_BACKOFF_MAX, value: {{ .Values.modem.backoffMax | quote }}}
+            - {name: MODEM_BREAKER_THRESHOLD, value: {{ .Values.modem.breakerThreshold | quote }}}
+            - {name: POLL_INTERVAL, value: {{ .Values.pollInterval | quote }}}
+            - {name: POLL_JITTER, value: {{ .Values.pollJitter | quote }}}
+            {{- if .Values.staleAfter }}
+            - {name: STALE_AFTER, value: {{ .Values.staleAfter | quote }}}
+            {{- end }}
+            - {name: EXPOSE_WAN_IP, value: {{ .Values.exposeWanIp | quote }}}
+            - {name: LOG_LEVEL, value: {{ .Values.logLevel | quote }}}
+            - {name: LOG_FORMAT, value: {{ .Values.logFormat | quote }}}
+            - {name: DATA_DIR, value: /data}
+            - {name: HISTORY_ENABLED, value: {{ .Values.history.enabled | quote }}}
+            - {name: RETENTION_DAYS, value: {{ .Values.history.retentionDays | quote }}}
+            - {name: DB_MAX_MB, value: {{ .Values.history.maxSizeMb | quote }}}
+            {{- if .Values.mqtt.enabled }}
+            - {name: MQTT_HOST, value: {{ required "mqtt.host is required when mqtt.enabled" .Values.mqtt.host | quote }}}
+            - {name: MQTT_PORT, value: {{ .Values.mqtt.port | quote }}}
+            - {name: MQTT_TLS, value: {{ .Values.mqtt.tls | quote }}}
+            - {name: MQTT_TLS_INSECURE, value: {{ .Values.mqtt.tlsInsecure | quote }}}
+            - {name: MQTT_DISCOVERY_PREFIX, value: {{ .Values.mqtt.discoveryPrefix | quote }}}
+            - {name: DEVICE_NAME, value: {{ .Values.mqtt.deviceName | quote }}}
+            - {name: MQTT_PER_CHANNEL, value: {{ .Values.mqtt.perChannel | quote }}}
+            {{- with .Values.mqtt.deviceLabel }}
+            - {name: MQTT_DEVICE_LABEL, value: {{ . | quote }}}
+            {{- end }}
+            {{- end }}
+            - name: MODEM_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "rdkb.secretName" . }}
+                  key: {{ .Values.secretKeys.modemPassword }}
+            {{- if .Values.mqtt.enabled }}
+            {{- if .Values.mqtt.username }}
+            # a user name is not a secret: a plain value works with existingSecret too
+            - {name: MQTT_USERNAME, value: {{ .Values.mqtt.username | quote }}}
+            {{- else }}
+            - name: MQTT_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "rdkb.secretName" . }}
+                  key: {{ .Values.secretKeys.mqttUsername }}
+                  optional: true
+            {{- end }}
+            - name: MQTT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "rdkb.secretName" . }}
+                  key: {{ .Values.secretKeys.mqttPassword }}
+                  optional: true
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          livenessProbe:
+            {{- toYaml .Values.livenessProbe | nindent 12 }}
+          readinessProbe:
+            {{- toYaml .Values.readinessProbe | nindent 12 }}
+          startupProbe:
+            {{- toYaml .Values.startupProbe | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ default (include "rdkb.fullname" .) .Values.persistence.existingClaim }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

@@ -1,0 +1,42 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do **not** paste your modem password, a raw capture, serial numbers or MAC addresses.
+  - type: input
+    id: version
+    attributes:
+      label: Exporter version
+      description: "`rdkb-modem-exporter version`, or the image tag"
+    validations: {required: true}
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment
+      options: [Docker, Docker Compose, Helm, kustomize, pip / Python, other]
+    validations: {required: true}
+  - type: input
+    id: modem
+    attributes:
+      label: Modem model, firmware and ISP
+      description: "From the UI header or /api/v1/current, e.g. Technicolor CGM4331COM (XB7), Prod_24.2_PD, Videotron"
+    validations: {required: true}
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations: {required: true}
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of /api/v1/status
+      description: "`curl -s http://<exporter>:8080/api/v1/status` (holds no secrets)"
+      render: json
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines
+      render: text

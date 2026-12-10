@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem (private)
+    url: https://github.com/mzac/rdkb-modem-exporter/security/advisories/new
+    about: Never post passwords, raw captures, serials or MACs in a public issue.
+  - name: How to capture a sanitized page
+    url: https://github.com/mzac/rdkb-modem-exporter/blob/main/docs/fixtures.md
+    about: Read this before opening a "New modem" issue.

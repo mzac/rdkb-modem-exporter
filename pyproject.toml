@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rdkb-modem-exporter"
+dynamic = ["version"]
+description = "Prometheus exporter, web UI and Home Assistant (MQTT) bridge for RDK-B cable gateways (Xfinity, Rogers, Cox, Shaw, Videotron XB6/XB7/XB8)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "mzac" }]
+dependencies = [
+    "requests>=2.32",
+    "beautifulsoup4>=4.13",
+    "lxml>=5.3",
+    "paho-mqtt>=2.1",
+    "prometheus-client>=0.21",
+]
+
+[project.scripts]
+rdkb-modem-exporter = "rdkb_modem_exporter.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/mzac/rdkb-modem-exporter"
+
+[tool.setuptools.dynamic]
+version = { attr = "rdkb_modem_exporter.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+rdkb_modem_exporter = ["static/*", "static/vendor/*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S104", "S105", "S106", "S108", "S311", "E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["ignore::pytest.PytestUnraisableExceptionWarning"]

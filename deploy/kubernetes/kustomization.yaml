@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# namespace: left to you: kubectl apply -k deploy/kubernetes -n <ns>
+resources:
+  - deployment.yaml
+  - service.yaml
+  - pvc.yaml
+  # optional:
+  # - httproute.yaml
+  # - vmservicescrape.yaml
+  # - servicemonitor.yaml
+  # - vmrule.yaml
+  # - prometheusrule.yaml
+images:
+  - name: ghcr.io/mzac/rdkb-modem-exporter
+    newTag: 2.0.0

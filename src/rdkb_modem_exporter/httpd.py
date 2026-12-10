@@ -1,0 +1,233 @@
+"""Tiny read-only HTTP server (stdlib): UI, JSON API, /metrics, probes. Nothing here can reach
+the modem client: handlers only read State, Storage and the metrics registry."""
+
+from __future__ import annotations
+
+import gzip
+import json
+import logging
+import mimetypes
+import re
+import sqlite3
+import time
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import resources
+from urllib.parse import parse_qs, urlsplit
+
+from rdkb_modem_exporter import __version__, api, metrics
+from rdkb_modem_exporter import thresholds as th
+from rdkb_modem_exporter.config import Config
+from rdkb_modem_exporter.state import State
+
+log = logging.getLogger(__name__)
+
+HEARTBEAT_MIN_AGE = 120
+
+
+def heartbeat_max_age(cfg: Config) -> float:
+    """The poller beats between polls and after every modem request, so the longest silence
+    is one request (connect + read timeout) plus the gap before it."""
+    return max(HEARTBEAT_MIN_AGE, cfg.connect_timeout + cfg.modem_timeout + cfg.request_gap + 60)
+
+
+_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".md": "text/plain; charset=utf-8",
+}
+_COMPRESSIBLE = ("text/", "application/json", "image/svg")
+
+
+def load_static() -> dict[str, tuple[bytes, str, int]]:
+    """name -> (bytes, content type, max-age). Built once at start: URLs never become paths."""
+    out: dict[str, tuple[bytes, str, int]] = {}
+    root = resources.files("rdkb_modem_exporter") / "static"
+    for entry in root.iterdir():
+        if entry.is_file():
+            out[f"/static/{entry.name}"] = (entry.read_bytes(), _ctype(entry.name), 3600)
+    vendor = root / "vendor"
+    if vendor.is_dir():
+        for entry in vendor.iterdir():
+            if entry.is_file() and not entry.name.upper().startswith(("LICENSE", "README")):
+                out[f"/static/vendor/{entry.name}"] = (
+                    entry.read_bytes(),
+                    _ctype(entry.name),
+                    604800,
+                )
+    if "/static/index.html" in out:
+        # ?v=<version> on every asset: a browser never runs a cached app.js against a newer API
+        page = re.sub(
+            rb'((?:href|src)="static/[^"?]+)"',
+            rb"\1?v=" + __version__.encode() + b'"',
+            out["/static/index.html"][0],
+        )
+        out["/static/index.html"] = (page, _ctype("index.html"), 0)
+        out["/"] = out["/static/index.html"]
+    if "/static/favicon.svg" in out:
+        out["/favicon.ico"] = out["/static/favicon.svg"]
+    return out
+
+
+def _ctype(name: str) -> str:
+    ext = "." + name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    return _TYPES.get(ext) or mimetypes.guess_type(name)[0] or "application/octet-stream"
+
+
+@dataclass
+class Context:
+    cfg: Config
+    state: State
+    registry: object
+    storage: object | None = None
+    clock: object = time.time
+    static: dict = field(default_factory=load_static)
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    timeout = 30
+    server_version = "rdkb-modem-exporter"
+    sys_version = ""
+    ctx: Context  # set on the server
+
+    # quiet: access log at DEBUG only (probes)
+    def log_message(self, fmt, *args):
+        log.debug("%s %s", self.address_string(), fmt % args)
+
+    def _send(self, status: int, body: bytes, ctype: str, max_age: int = 0, head: bool = False):
+        enc = (self.headers.get("Accept-Encoding") or "").lower()
+        gz = (
+            "gzip" in enc and len(body) > 1024 and ctype.startswith(_COMPRESSIBLE) and status == 200
+        )
+        if gz:
+            body = gzip.compress(body, 6, mtime=0)
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        if gz:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cache-Control", f"max-age={max_age}" if max_age else "no-store")
+        if ctype.startswith("text/html"):
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
+                "form-action 'none'; object-src 'none'",
+            )
+        self.end_headers()
+        if not head:
+            self.wfile.write(body)
+
+    def _json(self, status: int, obj, head=False):
+        self._send(status, json.dumps(obj).encode(), "application/json", head=head)
+
+    def _error(self, status: int, msg: str, head=False):
+        self._json(status, {"error": msg}, head)
+
+    def do_GET(self):  # noqa: N802
+        self._handle(False)
+
+    def do_HEAD(self):  # noqa: N802
+        self._handle(True)
+
+    def _other(self):
+        self.send_response(405)
+        self.send_header("Allow", "GET, HEAD")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    do_POST = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = _other  # noqa: N815
+
+    def _handle(self, head: bool):
+        try:
+            self._route(head)
+        except api.ApiError as e:
+            self._error(e.status, e.message, head)
+        except Exception:
+            log.exception("handler error")
+            try:
+                self._error(500, "internal error", head)
+            except Exception:  # noqa: BLE001
+                log.debug("could not send the 500", exc_info=True)
+
+    # -- routing -----------------------------------------------------------------------
+    def _healthy(self) -> bool:
+        v = self.ctx.state.view()
+        return v.poller_alive and self.ctx.clock() - v.heartbeat < heartbeat_max_age(self.ctx.cfg)
+
+    def _route(self, head: bool):
+        ctx = self.ctx
+        parts = urlsplit(self.path)
+        path, query = parts.path, parse_qs(parts.query)
+        now = ctx.clock()
+        if path in ctx.static:
+            data, ctype, age = ctx.static[path]
+            return self._send(200, data, ctype, age, head)
+        if path == "/healthz":
+            ok = self._healthy()
+            return self._send(
+                200 if ok else 503, b"ok\n" if ok else b"poller stalled\n", "text/plain", head=head
+            )
+        if path == "/readyz":
+            ok = self._healthy() and (not ctx.cfg.history_enabled or ctx.storage is not None)
+            return self._send(
+                200 if ok else 503, b"ok\n" if ok else b"not ready\n", "text/plain", head=head
+            )
+        if path == "/metrics":
+            return self._send(200, metrics.render(ctx.registry), metrics.CONTENT_TYPE, head=head)
+        if path.startswith("/api/"):
+            return self._api(path, query, now, head)
+        if path.startswith("/static/"):
+            return self._send(404, b"not found\n", "text/plain", head=head)
+        self._send(404, b"not found\n", "text/plain", head=head)
+
+    def _history_on(self):
+        if not self.ctx.cfg.history_enabled or self.ctx.storage is None:
+            raise api.ApiError(404, "history disabled")
+
+    def _api(self, path: str, query: dict, now: float, head: bool):
+        ctx = self.ctx
+        cfg = ctx.cfg
+        if path == "/api/v1/status":
+            info = ctx.storage.db_info() if ctx.storage is not None else None
+            return self._json(200, api.build_status(cfg, ctx.state.view(), info, now), head)
+        if path == "/api/v1/current":
+            v = ctx.state.view()
+            windows = deltas = None
+            if ctx.storage is not None and v.snapshot is not None:
+                try:
+                    windows = ctx.storage.window_totals(now)
+                    deltas = ctx.storage.channel_deltas(now)
+                except sqlite3.Error:
+                    log.debug("history read failed", exc_info=True)
+            doc = api.build_current(v.snapshot, now, cfg.stale_after, windows, deltas)
+            return self._json(200, doc, head)
+        if path == "/api/v1/thresholds":
+            return self._json(200, th.as_table(), head)
+        if path == "/api/v1/history":
+            self._history_on()
+            metric, start, end = api.parse_history(query, cfg, now, ctx.storage.METRICS)
+            return self._json(200, ctx.storage.history(metric, start, end), head)
+        if path == "/api/v1/polls":
+            self._history_on()
+            start, end = api.parse_polls(query, cfg, now)
+            return self._json(200, ctx.storage.polls(start, end), head)
+        if path == "/api/v1/events":
+            self._history_on()
+            return self._json(200, {"events": ctx.storage.events(api.parse_limit(query))}, head)
+        self._error(404, "not found", head)
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, addr, ctx: Context):
+        handler = type("BoundHandler", (Handler,), {"ctx": ctx})
+        super().__init__(addr, handler)
+        self.ctx = ctx
