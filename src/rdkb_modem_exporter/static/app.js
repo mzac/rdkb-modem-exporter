@@ -41,10 +41,14 @@
     const c = state.current, s = state.status;
     if (!c || !s) return;
     $("version").textContent = "v" + s.version;
+    const m = c.modem || {};
+    const model = [m.vendor, m.model, m.product_type && m.model && m.product_type !== m.model ? "(" + m.product_type + ")" : m.product_type && !m.model ? m.product_type : null]
+      .filter(Boolean).join(" ");
+    $("modem").textContent = [model, m.firmware].filter(Boolean).join(", ");
     const p = s.poller;
     let text = "OK", cls = "good";
     if (c.ts === null) { text = "WAITING FOR FIRST POLL"; cls = "na"; }
-    else if (p.circuit_open) { text = "PAUSED: MODEM OVERLOADED"; cls = "bad"; }
+    else if (p.circuit_open) { text = "PAUSED: MODEM NOT ANSWERING"; cls = "bad"; }
     else if (p.consecutive_failures > 0) {
       if (p.last_reason === "login_rejected") text = "LOGIN REJECTED";
       else if (p.last_reason === "session_expired") { text = "SESSION ENDED: WAITING TO LOG IN"; cls = "marginal"; }
@@ -59,7 +63,8 @@
     if (p.consecutive_failures > 0) {
       let msg = "Last poll failed: " + p.last_reason + (p.last_detail ? " (" + p.last_detail + ")" : "") +
         ", " + p.consecutive_failures + " in a row" + (p.failing_since ? " since " + stamp(p.failing_since) : "") + ".";
-      if (p.backoff_seconds) msg += " Next poll in about " + Math.round(p.backoff_seconds) + " s (backing off).";
+      const left = p.next_poll ? Math.max(0, Math.round(p.next_poll - Date.now() / 1000)) : null;
+      if (p.backoff_seconds && left !== null) msg += " Next poll in about " + left + " s (backing off).";
       if (p.backoff_until) msg += " Login paused until " + stamp(p.backoff_until) + ".";
       if (c.ts) msg += " Showing data from " + stamp(c.ts) + ".";
       b.textContent = msg; b.hidden = false;
@@ -67,6 +72,14 @@
       b.textContent = "Login paused until " + stamp(p.backoff_until) + ".";
       b.hidden = false;
     } else { b.hidden = true; }
+    // parser notes: on untested firmware the most useful line on the page
+    const notes = $("notes"), w = c.warnings || [];
+    notes.replaceChildren();
+    if (w.length) {
+      notes.appendChild(el("strong", "", "Parser notes: "));
+      notes.appendChild(document.createTextNode(w.join("; ")));
+    }
+    notes.hidden = !w.length;
     tickAge();
   }
   function tickAge() {
@@ -125,9 +138,11 @@
     const tr = el("tr");
     for (const c of cols) {
       const th = el("th", "", c.t + (c.k === sk ? (dir > 0 ? " ▲" : " ▼") : ""));
-      th.addEventListener("click", () => {
-        state.sort[key] = [c.k, c.k === sk ? -dir : 1]; renderTables();
-      });
+      const sortBy = () => { state.sort[key] = [c.k, c.k === sk ? -dir : 1]; renderTables(); };
+      th.tabIndex = 0;
+      th.setAttribute("aria-sort", c.k === sk ? (dir > 0 ? "ascending" : "descending") : "none");
+      th.addEventListener("click", sortBy);
+      th.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); sortBy(); } });
       tr.appendChild(th);
     }
     const thead = el("thead"); thead.appendChild(tr); t.appendChild(thead);
@@ -190,7 +205,7 @@
       width: Math.max(plot.clientWidth || 400, 280), height: 220,
       cursor: { sync: { key: "rdkb" }, focus: { prox: 30 } },
       focus: { alpha: 0.3 },
-      legend: { show: !many || true, live: true },
+      legend: { show: true, live: !many },
       scales: { x: { time: true } },
       axes: [{ stroke: axis, grid: { stroke: grid } }, { stroke: axis, grid: { stroke: grid }, label: opts.unit || "" }],
       series: [{}].concat(series.map((s, i) => Object.assign({
@@ -206,7 +221,9 @@
         ctx.restore();
       }] } : {},
     };
-    state.charts.push(new uPlot(o, [t].concat(series.map((s) => s.values)), plot));
+    const u = new uPlot(o, [t].concat(series.map((s) => s.values)), plot);
+    u._box = plot;
+    state.charts.push(u);
   }
   function fromHistory(h) { return h.series.map((s) => ({ label: s.label, values: s.values })); }
   async function loadCharts() {
@@ -285,6 +302,13 @@
       b.hidden = secs > keep;
     }
   }
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      for (const u of state.charts) u.setSize({ width: Math.max(u._box.clientWidth || 400, 280), height: 220 });
+    }, 200);
+  });
   async function init() {
     buildRanges(); loadLegend();
     await refreshLive(); limitRanges(); await refreshSlow();
