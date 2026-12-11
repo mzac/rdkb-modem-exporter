@@ -1,0 +1,65 @@
+blueprint:
+  name: Cable modem - Burst of uncorrectable errors
+  description: >-
+    Notifies when the number of uncorrectable codewords in the last hour goes over a threshold.
+    Uncorrectable codewords are lost packets. A handful is normal; a lot at once points at noise on
+    the line. Needs the exporter's history (HISTORY_ENABLED, the default) for this sensor.
+  domain: automation
+  author: mzac
+  source_url: https://github.com/mzac/rdkb-modem-exporter/blob/main/blueprints/automation/rdkb_modem_exporter/uncorrectable_burst.yaml
+  input:
+    uncorrectable:
+      name: Uncorrectable codewords (1 h) sensor
+      description: "Entity: **Uncorrectable Codewords (1 h)** (sensor) of the cable modem device."
+      selector:
+        entity:
+          filter:
+            - integration: mqtt
+              domain: sensor
+    threshold:
+      name: Threshold
+      description: >-
+        Uncorrectable codewords in the last hour. A modem moves about a billion codewords an hour,
+        so 1000 is roughly the ratio where the signal-level table turns marginal.
+      default: 1000
+      selector:
+        number:
+          min: 1
+          max: 1000000
+          mode: box
+    for_minutes:
+      name: For at least (minutes)
+      description: 0 notifies at once.
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 120
+          mode: box
+          unit_of_measurement: min
+    notify:
+      name: Notification
+      description: The action(s) that deliver the message. In them you can use {{ title }} and {{ message }}.
+      selector:
+        action:
+
+mode: single
+max_exceeded: silent
+
+variables:
+  threshold: !input threshold
+
+triggers:
+  - trigger: numeric_state
+    entity_id: !input uncorrectable
+    above: !input threshold
+    for:
+      minutes: !input for_minutes
+
+actions:
+  - variables:
+      title: Cable modem is losing packets
+      message: >-
+        {{ trigger.to_state.state | int(0) }} uncorrectable codewords in the last hour (threshold
+        {{ threshold }}).
+  - sequence: !input notify

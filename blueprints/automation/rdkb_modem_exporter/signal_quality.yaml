@@ -1,0 +1,131 @@
+blueprint:
+  name: Cable modem - Signal quality degraded or critical
+  description: >-
+    Notifies when the cable modem's overall signal quality (the worst of the power, SNR and
+    error bands, judged against common installer guidance) stays marginal or bad for a number of
+    minutes, and optionally when it is good again. The optional numbers are added to the message.
+  domain: automation
+  author: mzac
+  source_url: https://github.com/mzac/rdkb-modem-exporter/blob/main/blueprints/automation/rdkb_modem_exporter/signal_quality.yaml
+  input:
+    quality:
+      name: Signal quality sensor
+      description: "Entity: **Signal Quality** (sensor) of the cable modem device."
+      selector:
+        entity:
+          filter:
+            - integration: mqtt
+              domain: sensor
+    level:
+      name: Tell me when it is
+      default: bad
+      selector:
+        select:
+          options:
+            - label: Bad (critical) only
+              value: bad
+            - label: Marginal or bad
+              value: marginal
+    wait:
+      name: For at least
+      default:
+        minutes: 15
+      selector:
+        duration:
+    notify_recovered:
+      name: Tell me when it is good again
+      default: false
+      selector:
+        boolean:
+    snr_min:
+      name: DS SNR Min (optional)
+      description: "Entity: **DS SNR Min** (sensor). Added to the message."
+      default: ""
+      selector:
+        entity:
+          filter:
+            - integration: mqtt
+              domain: sensor
+    ds_power_min:
+      name: DS Power Min (optional)
+      description: "Entity: **DS Power Min** (sensor). Added to the message."
+      default: ""
+      selector:
+        entity:
+          filter:
+            - integration: mqtt
+              domain: sensor
+    us_power_max:
+      name: US Power Max (optional)
+      description: "Entity: **US Power Max** (sensor). Added to the message."
+      default: ""
+      selector:
+        entity:
+          filter:
+            - integration: mqtt
+              domain: sensor
+    notify:
+      name: Notification
+      description: The action(s) that deliver the message. In them you can use {{ title }} and {{ message }}.
+      selector:
+        action:
+
+mode: single
+max_exceeded: silent
+
+variables:
+  level: !input level
+  notify_recovered: !input notify_recovered
+  snr_min: !input snr_min
+  ds_power_min: !input ds_power_min
+  us_power_max: !input us_power_max
+
+triggers:
+  - trigger: state
+    id: bad
+    entity_id: !input quality
+    to: bad
+    for: !input wait
+  - trigger: state
+    id: marginal
+    entity_id: !input quality
+    to: marginal
+    for: !input wait
+  - trigger: state
+    id: good
+    entity_id: !input quality
+    from:
+      - marginal
+      - bad
+    to: good
+
+conditions:
+  - condition: or
+    conditions:
+      - condition: trigger
+        id: bad
+      - condition: and
+        conditions:
+          - condition: trigger
+            id: marginal
+          - condition: template
+            value_template: "{{ level == 'marginal' }}"
+      - condition: and
+        conditions:
+          - condition: trigger
+            id: good
+          - condition: template
+            value_template: "{{ notify_recovered }}"
+
+actions:
+  - variables:
+      title: >-
+        {% if trigger.id == 'bad' %}Cable modem signal is bad{% elif trigger.id == 'marginal' %}Cable modem signal is marginal{% else %}Cable modem signal is good again{% endif %}
+      message: >-
+        {% set bits = [] %}
+        {% if snr_min %}{% set bits = bits + ['DS SNR min ' ~ states(snr_min) ~ ' dB'] %}{% endif %}
+        {% if ds_power_min %}{% set bits = bits + ['DS power min ' ~ states(ds_power_min) ~ ' dBmV'] %}{% endif %}
+        {% if us_power_max %}{% set bits = bits + ['US power max ' ~ states(us_power_max) ~ ' dBmV'] %}{% endif %}
+        {% if trigger.id == 'good' %}The signal quality is good again.{% else %}The signal quality is {{ trigger.id }}.{% endif %}
+        {{ bits | join(', ') }}
+  - sequence: !input notify

@@ -98,7 +98,7 @@ for the history.
 kubectl create namespace modem
 kubectl -n modem create secret generic modem-exporter \
   --from-literal=MODEM_PASSWORD='your-admin-password'
-helm install modem oci://ghcr.io/mzac/charts/rdkb-modem-exporter --version 2.0.0 \
+helm install modem oci://ghcr.io/mzac/charts/rdkb-modem-exporter --version 2.1.0 \
   -n modem --set existingSecret=modem-exporter
 ```
 
@@ -149,13 +149,19 @@ All settings are environment variables. Only `MODEM_PASSWORD` (or `MODEM_PASSWOR
 | `STALE_AFTER` | max(3 x `POLL_INTERVAL`, 600) | Seconds after which the last snapshot is no longer exported |
 | `LISTEN_ADDR` | `0.0.0.0` | HTTP bind address |
 | `LISTEN_PORT` | `8080` | HTTP port |
-| `EXPOSE_WAN_IP` | `true` | Include the WAN IP in the API, MQTT and events (never in metrics) |
+| `EXPOSE_WAN_IP` | `true` | Show public addresses: the WAN IPv4 / IPv6, gateways, DNS, delegated prefix and link-local addresses in the API (`modem.network`), the UI, MQTT and events. `false` keeps none of them (states and lease countdowns stay). Never in metrics. The UI also masks addresses by default (see Network card) |
 | `LOG_LEVEL` / `LOG_FORMAT` | `INFO` / `text` | `text` or `json` |
+| `EXTENDED_STATS` | `true` | Read a few more read-only pages (connection status, hardware, LAN) from a queue: at most one extra request per poll cycle, never logs in, never fails a poll. Set `false` for the stats page only |
+| `EXTENDED_INTERVAL` | `600` | Seconds between reads of the same extended page (300 to 86400) |
+| `EXTENDED_PAGES` | all | Comma list limiting them to `connection_status`, `hardware`, `lan` |
 | `DEBUG_SAVE_HTML` | `false` | On parse failures, save a sanitized page to the data dir |
 | `DATA_DIR` | `/data` | Where `modem.db` lives |
 | `HISTORY_ENABLED` | `true` | Keep history in SQLite (UI charts, 1 h / 24 h error windows) |
 | `RETENTION_DAYS` | `30` | History retention |
 | `DB_MAX_MB` | `256` | Size cap; oldest data is dropped first |
+| `WEB_USERNAME` | unset | With `WEB_PASSWORD`: turns on HTTP Basic login for the UI and `/api/*` (see [Securing the web UI](#securing-the-web-ui)). Setting only one of the two is a start-up error |
+| `WEB_PASSWORD` / `WEB_PASSWORD_FILE` | unset | The UI password (or a file holding it); never logged, shown as `***` in the config dump |
+| `WEB_AUTH_METRICS` | `false` | `true` also protects `/metrics` with the same login (needs the two above). `/healthz` and `/readyz` always stay open |
 | `MQTT_HOST` | unset | **MQTT is off unless this is set** |
 | `MQTT_PORT` | `1883` | |
 | `MQTT_USERNAME` / `MQTT_PASSWORD` | | |
@@ -163,6 +169,7 @@ All settings are environment variables. Only `MODEM_PASSWORD` (or `MODEM_PASSWOR
 | `MQTT_DISCOVERY_PREFIX` | `homeassistant` | |
 | `DEVICE_NAME` | `helix_modem` | Only the MQTT topic prefix and unique-id stem (not a title); keep it so Home Assistant entities survive |
 | `MQTT_DEVICE_LABEL` | (from the modem) | Home Assistant device title; default = vendor + model read from the modem, e.g. `Technicolor CGM4331COM (XB7)` |
+| `MQTT_ENTITIES` | empty | extra Home Assistant entity groups, comma list of `registration`, `system`, `events` (also accepted: `lan`, `wan`, `wifi`, `moca`, `security`, `battery`; they need the extended pages and publish nothing yet). The four new default entities (Internet, Registered, Last Restart, Last Event) are always on |
 | `MQTT_PER_CHANNEL` | `legacy` | `legacy` (first 4 downstream + all upstream), `all`, `none` |
 
 ## Web UI and API
@@ -176,10 +183,49 @@ All settings are environment variables. Only `MODEM_PASSWORD` (or `MODEM_PASSWOR
 | `/api/v1/current` | Last snapshot with bands, summary and error windows |
 | `/api/v1/status` | Poller state, schedule, request timings, config (no secrets) |
 | `/api/v1/history?metric=&range=` | History series (`ds_snr`, `ds_power`, `us_power`, `errors_rate`, `locked`, ...) |
+| `/api/v1/diagnosis` | Findings with possible causes, what to check and an ISP checklist ([docs/diagnosis.md](docs/diagnosis.md)) |
 | `/api/v1/polls`, `/api/v1/events`, `/api/v1/thresholds` | Poll log, events, the signal-level table |
 
-The UI and API have **no login** by design and are read-only. Keep them on your LAN or behind your
-reverse proxy's authentication.
+The UI and API are read-only and have **no login unless you set one** (next section). Without it,
+keep them on your LAN or behind your reverse proxy's authentication.
+
+### Securing the web UI
+
+Optional, off by default (most people run one modem on a home LAN). Set both variables and restart:
+
+```sh
+WEB_USERNAME=viewer
+WEB_PASSWORD_FILE=/run/secrets/web_password     # or WEB_PASSWORD=...
+```
+
+* HTTP **Basic** auth on the UI and `/api/*`; your browser shows its own login prompt. The password
+  is compared in constant time and never logged or shown (the config in `/api/v1/status` only says
+  `web_auth: true`). The first 5 wrong attempts from an address are slowed down (up to 3 s each); the
+  next ones get `429 Too Many Requests` with `Retry-After` at once, even with the right password,
+  until 60 s after the last failure. IPv6 clients count by their /64, and at most 16 requests sleep
+  at any moment, so a parallel guesser cannot tie up the server.
+* `/healthz` and `/readyz` stay open so Docker and Kubernetes probes keep working.
+* `/metrics` stays open by default so existing scrapers keep working. `WEB_AUTH_METRICS=true`
+  protects it too; give Prometheus the same credentials:
+
+  ```yaml
+  scrape_configs:
+    - job_name: modem
+      basic_auth: {username: viewer, password_file: /etc/prometheus/modem-web-password}
+      static_configs: [{targets: ["modem-exporter.lan:8080"]}]
+  ```
+
+  With the Prometheus or VictoriaMetrics operator use `basicAuth` on the endpoint (username and
+  password are Secret references); the Helm chart wires this for you, see
+  [charts/rdkb-modem-exporter](charts/rdkb-modem-exporter/README.md#securing-the-web-ui).
+* **Basic auth over plain HTTP is only obfuscation**: anyone on the path can read the password.
+  Put the exporter behind a reverse proxy or ingress that terminates TLS (Caddy, nginx, Traefik) for
+  anything beyond a trusted LAN; the proxy can also do the login itself instead of these variables.
+  Behind a proxy all clients share the proxy's address, so the failed-login lock applies to them together
+  (`X-Forwarded-For` is deliberately not trusted).
+* Basic auth has **no logout**: close the browser (or the tab's credentials) to sign out. The password
+  travels with every request, readable on the wire without TLS. `/metrics` carries no WAN address, but
+  is open unless `WEB_AUTH_METRICS=true`.
 
 ## Prometheus and Grafana
 
@@ -219,6 +265,32 @@ publishes MQTT discovery; a device appears with the summary sensors, per-channel
 *Modem Reachable* binary sensor. Upgrading from 1.x keeps every entity and its history.
 Entity list, examples and upgrade notes: [docs/home-assistant.md](docs/home-assistant.md).
 
+**Blueprints** (notify when the Internet is down, the modem restarts, the signal turns bad, packets
+are lost, lock or registration is lost, plus a daily or weekly summary). Pick your entities and the
+notification of your choice in Home Assistant:
+
+| Blueprint | Import |
+|---|---|
+| Internet down (and recovered) | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Finternet_down.yaml) |
+| Modem restarted | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Fmodem_restarted.yaml) |
+| Signal quality degraded or critical | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Fsignal_quality.yaml) |
+| Burst of uncorrectable errors | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Funcorrectable_burst.yaml) |
+| Lost lock or not registered | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Flost_lock.yaml) |
+| Daily or weekly summary | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Fsummary.yaml) |
+
+An example dashboard and plain automations are in [examples/home-assistant](examples/home-assistant).
+
+## Diagnosis
+
+The Overview has a **Diagnosis** card. When all is well it says "No problems found"; otherwise each
+finding lists the *possible* causes (most likely first), what to check and the evidence numbers, and
+an "If you call your ISP, tell them..." checklist with the exact numbers and a Copy button. Nineteen
+rules cover power, SNR (all channels or a subset such as LTE ingress), uncorrectable errors and
+bursts, lock loss with a time-of-day pattern, restarts, registration and problems on the exporter's
+side; they use the same reference bands as the gauges (below). It is advice from what the modem's page
+shows, never a certain verdict. API `/api/v1/diagnosis`; the rules are listed in
+[docs/diagnosis.md](docs/diagnosis.md).
+
 ## Signal levels
 
 The UI and alerts colour values with commonly cited guidance (DOCSIS 3.0 SC-QAM, DOCSIS 3.1 PHY
@@ -230,7 +302,7 @@ minimum CNR for OFDM). They are guidelines, not your ISP's provisioning limits.
 | Downstream SNR, SC-QAM 256-QAM (dB) | >= 33 | 30 to 33 | < 30 |
 | Downstream MER, OFDM (dB) | >= 38 | 34 to 38 | < 34 |
 | Upstream power, SC-QAM (dBmV) | 35 to 49 | 30 to 35, 49 to 52 | < 30 or > 52 |
-| Uncorrectable codeword ratio | 0 | > 0 and < 1e-4 | >= 1e-4 |
+| Uncorrectable codeword ratio | < 1e-6 | 1e-6 to < 1e-4 | >= 1e-4 |
 
 ## Troubleshooting
 
@@ -269,15 +341,54 @@ scripts, comments, MACs, public IPv4/IPv6 addresses. It aborts if your password 
 output. **Read the file before sharing it**, then open a *New modem* issue with it and your model,
 firmware and ISP. Details: [docs/fixtures.md](docs/fixtures.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Screenshots
+
+Generated from synthetic demo data (`rdkb-modem-exporter demo`), not a real modem:
+`python scripts/screenshots.py` redraws them. Try the other states with
+`rdkb-modem-exporter demo --scenario degraded|outage|first-poll|router|unknown|ingress`.
+
+![Overview: the signal path from the provider through the modem to your network, and from the exporter to its outputs](docs/images/overview-dark.png)
+
+The Overview draws the whole path as one live picture: one strand per channel in the cable (colour
+= health, thick = OFDM, moving dots = direction), the modem with lights taken from the data, the
+Ethernet ports, and where the readings go. A fault shows where it is: a red dashed strand is a
+channel that lost lock, a red link under the modem means the exporter cannot read it.
+
+| | |
+|---|---|
+| ![Overview, light](docs/images/overview-light.png) | ![Modem not answering](docs/images/overview-outage.png) |
+| ![Rear panel: the ports on the back, lit from the data](docs/images/rear-panel.png) | ![Phone](docs/images/phone.png) |
+| ![Channels](docs/images/channels.png) | ![History](docs/images/history.png) |
+| ![Events](docs/images/events.png) | ![Signal levels](docs/images/signal-levels.png) |
+
+The **Network card** (right under the signal path) lists what the modem says about its addresses:
+IPv4 and IPv6 with gateway, DNS, DHCP state and lease countdowns, the bridge / router badge, and, in
+router mode, the LAN gateway and DHCP server. Addresses are **masked by default** (`203.0.•••.••`) so
+a screenshot is safe: click or press Enter on one to show it, or use the "Addresses hidden" switch
+(remembered in this browser). The copy buttons copy the real value. The System tab has the full table
+and `GET /api/v1/current` carries it as `modem.network` (the WAN netmask is not shown by any page of
+the firmware tested, so `subnet_mask` is always `null`; the LAN DHCP pool is on a page the exporter
+does not read, `dhcp_pool` is `null`). `EXPOSE_WAN_IP=false` removes the public addresses everywhere.
+
+![Network card (demo addresses, shown with the switch on; the default is masked)](docs/images/network.png)
+
+The Diagnosis card on a modem with a few planted faults (demo `--scenario degraded`): possible causes
+in order, what to check, the evidence, the checklist for the ISP, and the part of the signal path the
+open finding refers to.
+
+![Diagnosis: findings with possible causes, what to check and an ISP checklist](docs/images/diagnosis-degraded.png)
+
 ## Security
 
-* The UI, API and `/metrics` are unauthenticated and read-only; nothing in them can reach the modem.
+* The UI, API and `/metrics` are read-only and unauthenticated unless you set `WEB_USERNAME` +
+  `WEB_PASSWORD` (see Securing the web UI); nothing in them can reach the modem.
 * Traffic to the modem is plain HTTP by default because that is what the gateway serves on the LAN.
 * The admin password is read from the environment or a file and never logged, stored, or exposed.
 * Never stored or exported: serial numbers, MAC addresses, Wi-Fi names or keys. The WAN IP is in the
-  API, MQTT and events only while `EXPOSE_WAN_IP=true` (and never a metric).
+  API, MQTT and events only while `EXPOSE_WAN_IP=true` (and never a metric); the web UI also masks
+  them until you click one.
 * The container runs as a non-root user with a read-only root filesystem. Images and charts carry
-  build provenance attestations: `gh attestation verify oci://ghcr.io/mzac/rdkb-modem-exporter:2.0.0 --owner mzac`.
+  build provenance attestations: `gh attestation verify oci://ghcr.io/mzac/rdkb-modem-exporter:2.1.0 --owner mzac`.
 
 Report vulnerabilities privately: [SECURITY.md](SECURITY.md).
 
@@ -297,5 +408,6 @@ scripts/check-sync.sh   # versions and the copied dashboards/rules agree
 
 More in [CONTRIBUTING.md](CONTRIBUTING.md); releases: [RELEASING.md](RELEASING.md).
 
-License: MIT, see [LICENSE](LICENSE). Bundled uPlot is MIT (`static/vendor/LICENSE.uPlot`).
+License: MIT, see [LICENSE](LICENSE). Bundled: uPlot (MIT) and the path data of a few Material Design
+Icons by Pictogrammers (Apache 2.0); see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 Changes: [CHANGELOG.md](CHANGELOG.md).

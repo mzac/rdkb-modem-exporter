@@ -24,6 +24,24 @@ No modem is needed: the tests use fixtures and a fake modem served on 127.0.0.1,
 anything tries to reach another host. `rdkb-modem-exporter once --pretty --html FILE` parses a
 saved page offline.
 
+## Demo mode and screenshots
+
+`rdkb-modem-exporter demo` serves the real UI, API and `/metrics` on **synthetic** data: 10 days of
+seeded history (16 SC-QAM + 2 OFDM downstream, 4 upstream channels, a gentle daily drift, a few
+correctable-error bursts, one uncorrectable spike, one failed poll and one outage with a modem
+reboot) written through the real storage code, then a new reading every `--interval` seconds. No
+modem is contacted and the data is generic (CGM4331COM, `Prod_24.2_PD`, WAN `203.0.113.42`).
+Options: `--port`, `--addr` (default 127.0.0.1), `--days`, `--interval`, `--data-dir`, `--seed`;
+`WEB_USERNAME`/`WEB_PASSWORD` work too, to try the login. The generator is `src/rdkb_modem_exporter/demo.py`.
+
+```sh
+pip install playwright pillow && playwright install chromium    # once; not part of the dev deps
+python scripts/screenshots.py          # rewrites docs/images/*.png from the demo data
+python scripts/ui_check.py             # layout + console-error check of the UI (demo or any URL)
+```
+
+Never put a screenshot of a real modem into the repository: it shows your WAN IP and signal data.
+
 Dependencies are pinned with hashes. To change one, edit `requirements.in` or
 `requirements-dev.in` and recompile both files:
 

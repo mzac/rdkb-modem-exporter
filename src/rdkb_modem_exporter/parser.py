@@ -9,15 +9,18 @@ page, so several spellings are accepted (see ``ROW_ALIASES``).
 
 from __future__ import annotations
 
+import calendar
 import dataclasses
 import re
 
 from bs4 import BeautifulSoup
 
+from rdkb_modem_exporter import network, pages
 from rdkb_modem_exporter.models import (
     DownstreamChannel,
     ModemInfo,
     ParseResult,
+    RegStep,
     UpstreamChannel,
 )
 
@@ -27,6 +30,7 @@ __all__ = [
     "ParseError",
     "ParseResult",
     "is_login_page",
+    "lease_to_seconds",
     "parse_network_setup",
     "to_float",
     "to_hz",
@@ -74,6 +78,19 @@ _INFO_ALIASES = {
     "product_type": ("product type",),
 }
 
+# the seven registration steps: key, label shown by the page (lower case), display label
+_REG_STEPS = (
+    ("hardware", ("initialize hardware",), "Initialize hardware"),
+    ("downstream", ("acquire downstream channel",), "Acquire downstream channel"),
+    ("ranging", ("upstream ranging",), "Upstream ranging"),
+    ("dhcp", ("dhcp bound",), "DHCP bound"),
+    ("tod", ("set time-of-day", "set time of day"), "Set time of day"),
+    ("config", ("configuration file download",), "Configuration file download"),
+    ("registration", ("registration",), "Registration"),
+)
+_PRIMARY = re.compile(r"Channel ID (\d+) is the Primary channel", re.I)
+_LEASE = re.compile(r"(\d+)\s*d\w*\s*[: ]\s*(\d+)\s*h\w*\s*[: ]\s*(\d+)\s*m", re.I)
+_LOCAL_TIME = re.compile(r"(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2}):(\d{2})")
 _INTERNET_UP = {"active", "connected", "online"}
 _MAX_WARNINGS = 20
 _NUM = re.compile(r"-?\d+(?:[.,]\d+)?")
@@ -225,8 +242,65 @@ def _firmware(text: str | None) -> str | None:
     return text
 
 
+def lease_to_seconds(text: str | None) -> int | None:
+    """ "2d:4h:5m" (any separators) to seconds; blank / unparsable = None."""
+    m = _LEASE.search(text or "")
+    if not m:
+        return None
+    d, h, mi = (int(x) for x in m.groups())
+    return d * 86400 + h * 3600 + mi * 60
+
+
+def _local_time(text: str | None) -> float | None:
+    m = _LOCAL_TIME.search(text or "")
+    if not m:
+        return None
+    try:
+        return float(calendar.timegm(tuple(int(x) for x in m.groups()) + (0, 0, 0)))
+    except (ValueError, OverflowError):
+        return None
+
+
+def _registration(rows: dict[str, str]) -> tuple[RegStep, ...] | None:
+    steps = []
+    for key, labels, shown in _REG_STEPS:
+        text = next((rows[x] for x in labels if rows.get(x)), None)
+        if text is None:
+            return None  # unknown firmware: do not guess
+        steps.append(RegStep(key, shown, text, text.strip().lower() == "complete"))
+    return tuple(steps)
+
+
+def _bridge_mode(soup, rows: dict[str, str]) -> bool | None:
+    for p in soup.select("#bridmess p, p.bridmar, #bridmess"):
+        if "bridge mode" in _clean(p.get_text(" ")).lower():
+            return True
+    return False if rows else None
+
+
+def _network(soup, expose: bool) -> dict | None:
+    try:
+        blocks = pages.blocks_of(soup)
+        if not any(rows for _, rows in blocks):
+            blocks = [("", {k: v for k, v in _raw_rows(soup).items()})]
+        return network.parse_setup_blocks(blocks, expose)
+    except Exception:  # noqa: BLE001 - addressing is a bonus: never hurt the stats parse
+        return None
+
+
+def _raw_rows(soup) -> dict[str, str]:
+    rows: dict[str, str] = {}
+    for div in soup.select("div.form-row"):
+        for lab, val in zip(
+            div.select("span.readonlyLabel"), div.select("span.value"), strict=False
+        ):
+            rows.setdefault(_key(lab.get_text(" ")), _clean(val.get_text(" ")))
+    return rows
+
+
 def _parse_info(soup, expose_wan_ip: bool) -> ModemInfo:
     rows = _form_rows(soup)
+    primary = _PRIMARY.search(soup.get_text(" "))
     internet = _lookup(rows, "internet")
     uptime = _lookup(rows, "uptime")
     return ModemInfo(
@@ -240,6 +314,12 @@ def _parse_info(soup, expose_wan_ip: bool) -> ModemInfo:
         hardware_version=_lookup(rows, "hardware"),
         vendor=_lookup(rows, "vendor"),
         product_type=_lookup(rows, "product_type"),
+        registration=_registration(rows),
+        primary_downstream=int(primary.group(1)) if primary else None,
+        dhcp_lease_remaining_s=lease_to_seconds(rows.get("dhcp lease expire time (ipv4)")),
+        bridge_mode=_bridge_mode(soup, rows),
+        local_time=_local_time(rows.get("local time")),
+        network=_network(soup, expose_wan_ip),
     )
 
 

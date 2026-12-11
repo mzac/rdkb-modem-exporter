@@ -30,6 +30,8 @@ jobs:
       - run: ruff format --check .
       - run: pytest -q
       - run: scripts/check-sync.sh
+      - name: yamllint the Home Assistant blueprints and examples
+        run: yamllint -c .yamllint.yml blueprints examples
 
   rules:
     runs-on: ubuntu-latest

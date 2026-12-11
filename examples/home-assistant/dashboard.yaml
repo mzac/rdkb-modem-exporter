@@ -1,0 +1,93 @@
+# Example Lovelace view for the cable modem. Paste it into a dashboard's raw configuration editor
+# (Edit dashboard > three dots > Raw configuration editor) as one more view under `views:`.
+# Entity ids are generic: they start with the device name Home Assistant gave the modem
+# (here "cable_modem"). Replace that prefix with yours (Settings > Devices > the modem).
+title: Cable modem
+path: cable-modem
+icon: mdi:router-network
+cards:
+  - type: entities
+    title: Status
+    entities:
+      - entity: binary_sensor.cable_modem_internet
+      - entity: binary_sensor.cable_modem_modem_reachable
+      - entity: binary_sensor.cable_modem_registered
+      - entity: sensor.cable_modem_signal_quality
+      - entity: sensor.cable_modem_last_restart
+      - entity: sensor.cable_modem_uptime
+      - entity: sensor.cable_modem_last_event
+  - type: horizontal-stack
+    cards:
+      - type: gauge
+        entity: sensor.cable_modem_ds_snr_min
+        name: Downstream SNR (min)
+        min: 25
+        max: 45
+        needle: true
+        segments:
+          - from: 25
+            color: "#db4437"
+          - from: 30
+            color: "#ffa600"
+          - from: 33
+            color: "#43a047"
+      - type: gauge
+        entity: sensor.cable_modem_ds_power_avg
+        name: Downstream power (avg)
+        min: -15
+        max: 15
+        needle: true
+        segments:
+          - from: -15
+            color: "#db4437"
+          - from: -10
+            color: "#ffa600"
+          - from: -7
+            color: "#43a047"
+          - from: 7
+            color: "#ffa600"
+          - from: 10
+            color: "#db4437"
+      - type: gauge
+        entity: sensor.cable_modem_us_power_max
+        name: Upstream power (max)
+        min: 25
+        max: 57
+        needle: true
+        segments:
+          - from: 25
+            color: "#db4437"
+          - from: 30
+            color: "#ffa600"
+          - from: 35
+            color: "#43a047"
+          - from: 49
+            color: "#ffa600"
+          - from: 52
+            color: "#db4437"
+  - type: history-graph
+    title: Downstream SNR and power
+    hours_to_show: 48
+    entities:
+      - entity: sensor.cable_modem_ds_snr_min
+      - entity: sensor.cable_modem_ds_snr_avg
+      - entity: sensor.cable_modem_ds_power_min
+      - entity: sensor.cable_modem_ds_power_max
+  - type: history-graph
+    title: Upstream power
+    hours_to_show: 48
+    entities:
+      - entity: sensor.cable_modem_us_power_min
+      - entity: sensor.cable_modem_us_power_max
+  - type: history-graph
+    title: Lost packets (uncorrectable codewords per hour)
+    hours_to_show: 48
+    entities:
+      - entity: sensor.cable_modem_uncorrectable_codewords_1_h
+  - type: entities
+    title: Channels
+    entities:
+      - entity: sensor.cable_modem_ds_channels_locked
+      - entity: sensor.cable_modem_ds_channels
+      - entity: sensor.cable_modem_us_channels_locked
+      - entity: sensor.cable_modem_us_channels

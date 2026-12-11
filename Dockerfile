@@ -4,7 +4,7 @@ ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN python -m venv /venv
 COPY requirements.txt /src/
 RUN /venv/bin/pip install --require-hashes -r /src/requirements.txt
-COPY pyproject.toml README.md LICENSE /src/
+COPY pyproject.toml README.md LICENSE THIRD-PARTY-NOTICES.md /src/
 COPY src /src/src
 RUN /venv/bin/pip install --no-deps /src \
  && /venv/bin/pip uninstall -y pip

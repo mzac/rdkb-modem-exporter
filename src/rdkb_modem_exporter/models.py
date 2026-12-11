@@ -39,6 +39,16 @@ class UpstreamChannel:
 
 
 @dataclass(frozen=True, slots=True)
+class RegStep:
+    """One step of the modem's registration procedure ("Initialization Procedure")."""
+
+    key: str  # hardware, downstream, ranging, dhcp, tod, config, registration
+    label: str
+    state: str
+    complete: bool
+
+
+@dataclass(frozen=True, slots=True)
 class ModemInfo:
     internet_status: str | None = None
     internet_up: bool | None = None
@@ -50,6 +60,14 @@ class ModemInfo:
     hardware_version: str | None = None
     vendor: str | None = None
     product_type: str | None = None
+    # free fields of the same page (2.1)
+    registration: tuple[RegStep, ...] | None = None  # None = this firmware does not show the steps
+    primary_downstream: int | None = None
+    dhcp_lease_remaining_s: int | None = None
+    bridge_mode: bool | None = None
+    local_time: float | None = None  # the modem's wall clock read as if UTC (epoch seconds)
+    boot_ts: int | None = None  # filled by State: stabilised, see State.update
+    network: dict | None = None  # addressing of the stats page (network.parse_setup_blocks)
 
 
 @dataclass(frozen=True, slots=True)

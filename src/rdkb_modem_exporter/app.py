@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from rdkb_modem_exporter import __version__, api
 from rdkb_modem_exporter.client import ModemClient
 from rdkb_modem_exporter.config import Config, ConfigError
+from rdkb_modem_exporter.events import title_of
 from rdkb_modem_exporter.httpd import Context, Server
 from rdkb_modem_exporter.logging_setup import setup_logging
 from rdkb_modem_exporter.metrics import build_registry
@@ -65,7 +66,15 @@ class App:
             return {"worst_band": api.build_current(snap, snap.ts, 1)["summary"]["worst_band"]}
         w = self.storage.window_totals(self.clock())
         doc = api.build_current(snap, self.clock(), self.cfg.stale_after, w, {})
+        last = self.storage.events(1)
+        day = self.storage.events(500, int(self.clock()) - 86400)
+        ev = {"events_24h": len(day)}
+        if last:
+            e = last[0]
+            ev["last_event"] = title_of(e["kind"], e["detail"])
+            ev["last_event_attrs"] = {"kind": e["kind"], "severity": e["severity"], "ts": e["ts"]}
         return {
+            **ev,
             "uncorrectable_1h": w["1h"]["uncorrectable"],
             "correctable_1h": w["1h"]["corrected"],
             "worst_band": doc["summary"]["worst_band"],

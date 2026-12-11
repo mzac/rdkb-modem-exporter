@@ -59,7 +59,7 @@ def get_json(srv, path):
 def test_status(served):
     srv, _ = served
     s, d = get_json(srv, "/api/v1/status")
-    assert s == 200 and d["version"] == "2.0.0"
+    assert s == 200 and d["version"] == "2.1.0"
     assert set(d) >= {"version", "now", "started", "config", "poller", "mqtt", "db"}
     assert d["poller"]["up"] is True and d["poller"]["scrapes"]["success"] == 3
     for k in ("backoff_seconds", "circuit_open", "consecutive_failures", "requests"):
@@ -135,7 +135,11 @@ def test_polls_events_thresholds(served):
     assert get_json(srv, "/api/v1/events?limit=0")[0] == 400
     assert get_json(srv, "/api/v1/events?limit=501")[0] == 400
     s, d = get_json(srv, "/api/v1/thresholds")
-    assert s == 200 and d["rows"]
+    assert (
+        s == 200
+        and d["rows"]
+        and set(d["bands"]) >= {"ds_power", "ds_snr_qam", "ds_snr_ofdm", "us_power", "error_ratio"}
+    )
 
 
 def test_metrics_endpoint(served):
@@ -266,3 +270,31 @@ def test_every_modem_request_beats_the_heartbeat(tmp_path):
     app.client.observer("stats", 25.0, False)
     v = app.state.view()
     assert v.heartbeat == 1500.0 and v.requests["stats"]["count"] == 1
+
+
+def test_diagnosis_endpoint(served):
+    srv, _ = served
+    status, doc = get_json(srv, "/api/v1/diagnosis")
+    assert status == 200
+    assert doc["status"] in ("ok", "info", "warn", "crit") and isinstance(doc["findings"], list)
+    assert doc["history"] is True and "Possible causes" in doc["note"]
+    r, _ = req(srv, "HEAD", "/api/v1/diagnosis")
+    assert r.status == 200
+
+
+def test_current_network_document(served):
+    srv, ctx = served
+    st, doc = get_json(srv, "/api/v1/current")
+    net = doc["modem"]["network"]
+    assert doc["modem"]["wan_ipv4"] == net["wan"]["ipv4"]  # kept for compatibility
+    assert net["addresses_shown"] is True and set(net) >= {"mode", "wan", "cm", "mta", "lan"}
+    assert "lan" not in doc["extended"].get("connection_status", {})
+
+
+def test_current_network_hidden_when_not_exposed(served):
+    srv, ctx = served
+    ctx.cfg.__dict__["expose_wan_ip"] = False  # frozen dataclass: the handler reads cfg live
+    st, doc = get_json(srv, "/api/v1/current")
+    net = doc["modem"]["network"]
+    assert net is None or (net["addresses_shown"] is False and net["wan"]["ipv4"] is None)
+    assert doc["modem"]["wan_ipv4"] is None

@@ -15,8 +15,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from urllib.parse import parse_qs, urlsplit
 
-from rdkb_modem_exporter import __version__, api, metrics
+from rdkb_modem_exporter import __version__, api, diagnosis, metrics, network
 from rdkb_modem_exporter import thresholds as th
+from rdkb_modem_exporter.auth import REALM, Authenticator
 from rdkb_modem_exporter.config import Config
 from rdkb_modem_exporter.state import State
 
@@ -84,6 +85,17 @@ class Context:
     storage: object | None = None
     clock: object = time.time
     static: dict = field(default_factory=load_static)
+    auth: Authenticator | None = None
+    sleep: object = time.sleep  # the delay after a failed login (tests replace it)
+
+    def __post_init__(self) -> None:
+        if self.auth is None and self.cfg.web_auth_enabled:
+            self.auth = Authenticator(
+                self.cfg.web_username,
+                self.cfg.web_password,
+                self.cfg.web_auth_metrics,
+                self.clock,
+            )
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -97,7 +109,15 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         log.debug("%s %s", self.address_string(), fmt % args)
 
-    def _send(self, status: int, body: bytes, ctype: str, max_age: int = 0, head: bool = False):
+    def _send(
+        self,
+        status: int,
+        body: bytes,
+        ctype: str,
+        max_age: int = 0,
+        head: bool = False,
+        extra: dict | None = None,
+    ):
         enc = (self.headers.get("Accept-Encoding") or "").lower()
         gz = (
             "gzip" in enc and len(body) > 1024 and ctype.startswith(_COMPRESSIBLE) and status == 200
@@ -110,6 +130,8 @@ class Handler(BaseHTTPRequestHandler):
         if gz:
             self.send_header("Content-Encoding", "gzip")
         self.send_header("Vary", "Accept-Encoding")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cache-Control", f"max-age={max_age}" if max_age else "no-store")
@@ -165,6 +187,12 @@ class Handler(BaseHTTPRequestHandler):
         parts = urlsplit(self.path)
         path, query = parts.path, parse_qs(parts.query)
         now = ctx.clock()
+        if ctx.auth is not None and ctx.auth.required(path):
+            denied = self._authorized()
+            if denied is not None:
+                if denied > 0:
+                    return self._too_many(path, denied, head)
+                return self._unauthorized(path, head)
         if path in ctx.static:
             data, ctype, age = ctx.static[path]
             return self._send(200, data, ctype, age, head)
@@ -179,12 +207,56 @@ class Handler(BaseHTTPRequestHandler):
                 200 if ok else 503, b"ok\n" if ok else b"not ready\n", "text/plain", head=head
             )
         if path == "/metrics":
+            ctx.state.note_metrics_scrape()
             return self._send(200, metrics.render(ctx.registry), metrics.CONTENT_TYPE, head=head)
         if path.startswith("/api/"):
             return self._api(path, query, now, head)
         if path.startswith("/static/"):
             return self._send(404, b"not found\n", "text/plain", head=head)
         self._send(404, b"not found\n", "text/plain", head=head)
+
+    def _authorized(self) -> int | None:
+        """None = allowed; 0 = answer 401; N > 0 = answer 429 with Retry-After N."""
+        auth = self.ctx.auth
+        client = self.client_address[0]
+        left = auth.locked_for(client)
+        if left:
+            return left  # locked: the credentials are not even looked at
+        creds = auth.parse(self.headers.get("Authorization"))
+        if creds is not None and auth.check(*creds):
+            auth.success(client)
+            return None
+        if creds is not None:  # a wrong attempt, not the browser's first credential-less request
+            delay = auth.failure_delay(client)
+            if not auth.begin_sleep():
+                return 1  # too many requests sleeping: shed this one at once
+            try:
+                self.ctx.sleep(delay)
+            finally:
+                auth.end_sleep()
+        return 0
+
+    def _too_many(self, path: str, retry: int, head: bool):
+        extra = {"Retry-After": str(retry)}
+        if path.startswith("/api/"):
+            body, ctype = (
+                json.dumps({"error": "too many failed logins"}).encode(),
+                "application/json",
+            )
+        else:
+            body, ctype = b"too many failed logins\n", "text/plain; charset=utf-8"
+        self._send(429, body, ctype, head=head, extra=extra)
+
+    def _unauthorized(self, path: str, head: bool):
+        challenge = {"WWW-Authenticate": f'Basic realm="{REALM}", charset="UTF-8"'}
+        if path.startswith("/api/"):
+            body, ctype = (
+                json.dumps({"error": "authentication required"}).encode(),
+                "application/json",
+            )
+        else:
+            body, ctype = b"authentication required\n", "text/plain; charset=utf-8"
+        self._send(401, body, ctype, head=head, extra=challenge)
 
     def _history_on(self):
         if not self.ctx.cfg.history_enabled or self.ctx.storage is None:
@@ -206,7 +278,33 @@ class Handler(BaseHTTPRequestHandler):
                 except sqlite3.Error:
                     log.debug("history read failed", exc_info=True)
             doc = api.build_current(v.snapshot, now, cfg.stale_after, windows, deltas)
+            ext = dict(v.extended)
+            cs = ext.get("connection_status")
+            if isinstance(doc.get("modem"), dict):
+                info = v.snapshot.info
+                if not cfg.expose_wan_ip:
+                    doc["modem"]["wan_ipv4"] = None
+                doc["modem"]["network"] = network.build(
+                    info.network, cs, info.bridge_mode, cfg.expose_wan_ip
+                )
+            if cs:  # the addresses live in modem.network only
+                ext["connection_status"] = {k: x for k, x in cs.items() if k not in ("lan", "wan")}
+            doc["extended"] = ext
+            doc["pages"] = v.pages
             return self._json(200, doc, head)
+        if path == "/api/v1/diagnosis":
+            v = ctx.state.view()
+            windows = deltas = events = None
+            if ctx.storage is not None:
+                try:
+                    if v.snapshot is not None:
+                        windows = ctx.storage.window_totals(now)
+                        deltas = ctx.storage.channel_deltas(now)
+                    events = ctx.storage.events(500, int(now - diagnosis.LOOKBACK_S))
+                except sqlite3.Error:
+                    log.debug("history read failed", exc_info=True)
+            cur = api.build_current(v.snapshot, now, cfg.stale_after, windows, deltas)
+            return self._json(200, api.build_diagnosis(cur, v, events, now), head)
         if path == "/api/v1/thresholds":
             return self._json(200, th.as_table(), head)
         if path == "/api/v1/history":
@@ -219,7 +317,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, ctx.storage.polls(start, end), head)
         if path == "/api/v1/events":
             self._history_on()
-            return self._json(200, {"events": ctx.storage.events(api.parse_limit(query))}, head)
+            limit, since = api.parse_events(query, now)
+            rows = ctx.storage.events(limit, since)
+            return self._json(200, {"events": api.build_events(rows)}, head)
         self._error(404, "not found", head)
 
 

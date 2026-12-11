@@ -35,7 +35,7 @@ def fetch(app, path):
 
 def test_end_to_end(tmp_path, modem, caplog):
     caplog.set_level(logging.DEBUG)
-    app = make_app(tmp_path, modem)
+    app = make_app(tmp_path, modem, EXTENDED_STATS="false")  # the stats-only request pattern
     try:
         r = app.poller.poll_once()
         assert r.ok and r.logged_in

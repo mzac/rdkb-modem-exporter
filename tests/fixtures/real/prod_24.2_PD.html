@@ -1,61 +1,4 @@
-<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
-<html lang="en" xml:lang="en" xmlns="http://www.w3.org/1999/xhtml">
-<head>
-<title>Helix</title>
-<input id="loc" name="loc" type="hidden" value=""/>
-<link href="./cmn/css/common-min.css" media="screen" rel="stylesheet" type="text/css"/>
-<link href="./cmn/css/print.css" media="print" rel="stylesheet" type="text/css"/>
-<link href="./cmn/css/lib/jquery.radioswitch.css" media="screen" rel="stylesheet" type="text/css"/>
-<link href="./cmn/css/lib/progressBar.css" media="screen" rel="stylesheet" type="text/css"/>
-<meta content="text/html;charset=utf-8" http-equiv="Content-Type"/>
-<meta content="noindex,nofollow" name="robots"/>
-<script src="./cmn/js/lib/jquery-3.7.1.js" type="text/javascript"></script>
-<script src="./cmn/js/lib/jquery-migrate-1.2.1.js" type="text/javascript"></script>
-<script src="./cmn/js/lib/jquery.validate.js" type="text/javascript"></script>
-<script src="./cmn/js/lib/jquery.alerts.js" type="text/javascript"></script>
-<script src="./cmn/js/lib/jquery.ciscoExt.js" type="text/javascript"></script>
-<script src="./cmn/js/lib/jquery.highContrastDetect.js" type="text/javascript"></script>
-<script src="./cmn/js/lib/jquery.radioswitch.js" type="text/javascript"></script>
-<script src="./cmn/js/lib/jquery.virtualDialog.js" type="text/javascript"></script>
-<script src="./cmn/js/lib/bootstrap.min.js" type="text/javascript"></script>
-<script src="./cmn/js/lib/bootstrap-waitingfor.js" type="text/javascript"></script>
-<script src="./cmn/js/utilityFunctions.js?v=1" type="text/javascript"></script>
-<script src="./cmn/js/gateway.js" type="text/javascript"></script>
-<script src="./locale/CLDRPluralRuleParser.js"></script>
-<script src="./locale/jquery.i18n.js"></script>
-<script src="./locale/jquery.i18n.messagestore.js"></script>
-<script src="./locale/jquery.i18n.fallbacks.js"></script>
-<script src="./locale/jquery.i18n.language.js"></script>
-<script src="./locale/jquery.i18n.parser.js"></script>
-<script src="./locale/jquery.i18n.emitter.js"></script>
-<script src="./locale/jquery.i18n.emitter.bidi.js"></script>
-<script src="./locale/global.js?t=5989763"></script> <script type="text/javascript"></script>
-</head>
-<script type="text/javascript"></script>
-<body>
-<div id="container">
-<div id="header">
-<p class="bridmar" id="bridmess">The Device is currently in Bridge Mode.</p>
-<h2 class="logo_title" id="logo"><img alt="Helix" src="cmn/syndication/img/logo_videotron.png"/></h2>
-</div> <div class="acs-hide" id="div-skip-to">
-<a href="#content" id="skip-link" name="skip-link">Skip to content</a>
-</div>
-<input id="locale" name="locale" type="hidden" value=""/>
-<div id="main-content">
-<div id="sub-header">
-<script type="text/javascript"></script>
-<ul class="on" id="userToolbar">
-<li class="first-child"><span id="hiloc">Hi </span>admin</li>
-<li class="toolbar_style">  •  <a href="home_loggedout.jst" id="logout" tabindex="0">Logout</a></li>
-<li class="toolbar_style">  •  <a href="password_change.jst" id="chPass" tabindex="0">Change Password</a></li>
-</ul>
-<ul id="status">
-<li class="battery first-child" id="sta_batt"><div class="sprite_cont"><span class="undefined"><img alt="Battery icon" id="batticonloc" src="./cmn/img/icn_battery.png"/></span></div><a href="javascript: void(0);" role="toolbar" tabindex="0">undefined%</a> </li><li class="internet off" id="sta_inet"><span class="value on-off sprite_cont"><img alt="Internet Offline" src="./cmn/img/icn_on_off.png"/></span><a href="javascript: void(0);" tabindex="0">Internet<div class="tooltip" id="bat_remain">Loading...</div></a></li><li class="wifi off" id="sta_wifi"><span class="value on-off sprite_cont"><img alt="WiFi Offline" src="./cmn/img/icn_on_off.png"/></span><a href="javascript: void(0);" tabindex="0">Wi-Fi<div class="tooltip" id="bat_remain">Loading...</div></a></li><li class="MoCA off" id="sta_moca"><span class="value on-off sprite_cont"><img alt="MoCA Offline" src="./cmn/img/icn_on_off.png"/></span><a href="javascript: void(0);" tabindex="0">MoCA<div class="tooltip" id="bat_remain">Loading...</div></a></li><li class="security last off" id="sta_fire"><span class="value on-off sprite_cont"><img alt="Security Off" src="./cmn/img/icn_on_off.png"/></span><a href="javascript: void(0);" tabindex="0"><label id="secuserlocundefined">undefined Security</label><div class="tooltip" id="bat_remain">Loading...</div></a></li>
-</ul>
-</div>
-<div id="nav"><ul><li class="nav-gateway"><a class="top-level" href="at_a_glance.jst" id="gatewayloc" role="menuitem">Gateway</a><ul><li class="nav-at-a-glance"><a href="at_a_glance.jst" id="ataglanceloc" role="menuitem">At a Glance</a></li><li class="nav-connection"><a href="javascript:;" id="connloc" role="menuitem">Connection</a><ul><li class="nav-connection-status"><a href="connection_status.jst" id="statloc" role="menuitem">Status</a></li><li class="nav-gateway-network"><a href="network_setup.jst" role="menuitem">Videotron Network</a></li><li class="nav-wifi-config"><a href="wireless_network_configuration.jst" id="wifiloc" role="menuitem">Wi-Fi</a></li><li class="nav-moca"><a href="moca.jst" role="menuitem">MoCA</a></li><li class="nav-wan-network"><a href="wan_network.jst" id="wannet" role="menuitem">WAN Network</a></li></ul></li><li class="nav-software"><a href="software.jst" role="menuitem">Software</a></li><li class="nav-hardware"><a href="javascript:;" id="hrdloc" role="menuitem">Hardware</a><ul><li class="nav-system-hardware"><a href="hardware.jst" id="hardmess1" role="menuitem">System Hardware</a></li><li class="nav-battery"><a href="battery.jst" id="battloc" role="menuitem">Battery</a></li><li class="nav-lan"><a href="lan.jst" role="menuitem">LAN</a></li><li class="nav-wifi"><a href="wifi.jst" role="menuitem">Wireless</a></li></ul></li></ul></li><li class="nav-connected-devices"><a class="top-level" href="connected_devices_computers.jst" id="conndev" role="menuitem">Connected Devices</a><ul><li class="nav-cdevices"><a href="connected_devices_computers.jst" id="devloc" role="menuitem">Devices</a></li></ul></li><li class="nav-advanced"><a class="top-level" href="remote_management.jst" id="advloc" role="menuitem">Advanced</a><ul><li class="nav-remote-management"><a href="remote_management.jst" id="remloc" role="menuitem">Remote Management</a></li></ul></li><li class="nav-troubleshooting"><a class="top-level" href="troubleshooting_logs.jst" id="troubleloc" role="menuitem">Troubleshooting</a><ul><li class="nav-logs"><a href="troubleshooting_logs.jst" id="logsloc" role="menuitem">Logs</a></li><li class="nav-diagnostic-tools"><a href="network_diagnostic_tools.jst" id="diagloc" role="menuitem">Diagnostic Tools</a></li><li class="nav-restore-reboot"><a href="restore_reboot.jst" id="resetloc" role="menuitem">Reset/Restore Gateway</a></li><li class="nav-password"><a href="password_change.jst" id="chPass" role="menuitem">Change Password</a></li></ul></li></ul></div>
-<script type="text/javascript"></script>
-<div id="content">
+<html><head></head><body><div id="bridmess"><p class="bridmar">The Device is currently in Bridge Mode.</p></div><div id="content">
 <h1>Gateway &gt; Connection &gt; Videotron Network</h1>
 <div id="educational-tip">
 <p class="tip">View technical information related to your Videotron Network</p>
@@ -475,10 +418,4 @@
 <span class="value" id="">DOCSIS</span>
 </div>
 </div>
-</div> </div> <div id="footer">
-<ul id="footer-links">
-<li class="first-child" id="footer_width"><a href="https://www.videotron.com" target="_blank">Videotron.com</a></li>
-</ul>
-</div> </div> <script type="text/javascript"></script>
-</body>
-</html>
+</div></body></html>

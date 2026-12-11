@@ -1,0 +1,116 @@
+<html><head></head><body><div id="bridmess"><p class="bridmar">The Device is currently in Bridge Mode.</p></div><div id="content">
+<h1 id="netdiaghead">Troubleshooting &gt; Network Diagnostic Tools</h1>
+<div id="educational-tip">
+<p class="tip" id="netdiagtip1">Troubleshoot your network connectivity.</p>
+<p class="hidden" id="netdiagmess1"><strong>Test Connectivity Results:</strong> Checks your connectivity to the Internet.</p>
+<p class="hidden" id="netdiagmess2"><strong>Check IPv4 and IPv6 Address Results:</strong> Identifies accessibility to specific IP addresses.</p>
+<p class="hidden" id="netdiagmess3"><strong>Traceroute Results:</strong> Displays the route of packets across an Internet Protocol (IP) network.</p>
+</div>
+<form id="pageForm1" method="post">
+<div class="module forms">
+<h2 id="netdiagmess4">Test Connectivity Results</h2>
+<div class="form-row">
+<span class="readonlyLabel" id="netdiagmess5">Connectivity to the Internet:</span> <span class="value" id="connectivity_internet">REDACTED</span>
+</div>
+<div class="form-row odd">
+<span class="readonlyLabel" id="netdiagmess6">Packets Sent:</span> <span class="value" id="packets_sent">REDACTED</span>
+</div>
+<div class="form-row">
+<span class="readonlyLabel" id="netdiagmess7">Packets Received:</span> <span class="value" id="packets_received">REDACTED</span>
+</div>
+<div class="form-row odd">
+<label for="destination_address" id="netdiagmess8">Destination Address: </label>
+<input id="destination_address" name="destination_address" size="25" type="text" value=""/>
+<span for="count"><b id="netdiagmess9"> Count: </b></span>
+<label class="acs-hide" for="count1"></label>
+<input id="count1" maxlength="1" name="count1" size="1" type="text" value=""/>
+</div>
+<div class="form-row">
+<input class="btn" id="test_connectivity" type="button" value="Test  Connectivity"/>
+</div>
+</div> </form>
+<form id="pageForm2" method="post">
+<div class="module forms">
+<h2 id="netdiagmess10">Check for IPv4 Address Results</h2>
+<div class="form-row">
+<label for="ipv4_address_1" id="ipvaddloc1">IPv4 Address:</label>
+<input class="gateway_address" id="ipv4_address_1" maxlength="3" name="ipv4_address_1" type="text" value=""/>REDACTED<label class="acs-hide" for="ipv4_address_2"></label>
+<input class="gateway_address" id="ipv4_address_2" maxlength="3" name="ipv4_address_2" type="text" value=""/>REDACTED<label class="acs-hide" for="ipv4_address_3"></label>
+<input class="gateway_address" id="ipv4_address_3" maxlength="3" name="ipv4_address_3" type="text" value=""/>REDACTED<label class="acs-hide" for="ipv4_address_4"></label>
+<input class="gateway_address" id="ipv4_address_4" maxlength="3" name="ipv4_address_4" type="text" value=""/>
+<span for="count"><b id="netdiagmess9"> Count: </b></span>
+<label class="acs-hide" for="count2"></label>
+<input id="count2" maxlength="1" name="count2" size="1" type="text" value=""/>
+</div>
+<div class="form-row odd">
+<span class="readonlyLabel" id="netdiagmess11">Connectivity:</span> <span class="value" id="connectivity_ipv4">REDACTED</span>
+</div>
+<div class="form-row">
+<input class="btn" id="check_ipv4" type="button" value="Check for IP Addresses"/>
+</div>
+</div> </form>
+<form id="pageForm3" method="post">
+<div class="module forms">
+<h2 id="netdiagmess12">Check for IPv6 Address Results</h2>
+<div class="form-row">
+<label for="ipv6_address_1" id="netdiagmess13">IPv6 Address:</label>
+<input class="gateway_address" id="ipv6_address_1" maxlength="4" name="ipv6_address_1" type="text" value=""/>:
+				<label class="acs-hide" for="ipv6_address_2"></label>
+<input class="gateway_address" id="ipv6_address_2" maxlength="4" name="ipv6_address_2" type="text" value=""/>:
+				<label class="acs-hide" for="ipv6_address_3"></label>
+<input class="gateway_address" id="ipv6_address_3" maxlength="4" name="ipv6_address_3" type="text" value=""/>:
+				<label class="acs-hide" for="ipv6_address_4"></label>
+<input class="gateway_address" id="ipv6_address_4" maxlength="4" name="ipv6_address_4" type="text" value=""/>:
+				<label class="acs-hide" for="ipv6_address_5"></label>
+<input class="gateway_address" id="ipv6_address_5" maxlength="4" name="ipv6_address_5" type="text" value=""/>:
+				<label class="acs-hide" for="ipv6_address_6"></label>
+<input class="gateway_address" id="ipv6_address_6" maxlength="4" name="ipv6_address_6" type="text" value=""/>:
+				<label class="acs-hide" for="ipv6_address_7"></label>
+<input class="gateway_address" id="ipv6_address_7" maxlength="4" name="ipv6_address_7" type="text" value=""/>:
+				<label class="acs-hide" for="ipv6_address_8"></label>
+<input class="gateway_address" id="ipv6_address_8" maxlength="4" name="ipv6_address_8" type="text" value=""/>
+<span for="count1"><b id="netdiagmess9"> Count: </b></span>
+<label class="acs-hide" for="count3"></label>
+<input id="count3" maxlength="1" name="count3" size="1" type="text" value=""/>
+</div>
+<div class="form-row odd">
+<span class="readonlyLabel" id="netdiagmess11">Connectivity:</span>
+<span class="value" id="connectivity_ipv6">REDACTED</span>
+</div>
+<div class="form-row">
+<input class="btn" id="check_ipv6" type="button" value="Check for IP Addresses"/>
+</div>
+</div>
+</form>
+<form id="pageForm4" method="post">
+<div class="module forms">
+<h2 id="netdiagmess14">Traceroute Results</h2>
+<div class="form-row" id="ipv4">
+<label for="trace_ipv4_address_1" id="ipvaddloc1">IPv4 Address:</label>
+<input class="gateway_address" id="trace_ipv4_address_1" maxlength="3" name="ipv4_address_1" type="text" value=""/>REDACTED<label class="acs-hide" for="trace_ipv4_address_2"></label>
+<input class="gateway_address" id="trace_ipv4_address_2" maxlength="3" name="ipv4_address_2" type="text" value=""/>REDACTED<label class="acs-hide" for="trace_ipv4_address_3"></label>
+<input class="gateway_address" id="trace_ipv4_address_3" maxlength="3" name="ipv4_address_3" type="text" value=""/>REDACTED<label class="acs-hide" for="trace_ipv4_address_4"></label>
+<input class="gateway_address" id="trace_ipv4_address_4" maxlength="3" name="ipv4_address_4" type="text" value=""/>
+<input class="btn diag_float" id="trace_ipv4" name="trace_ipv4" type="button" value="Start Traceroute"/>
+</div>
+<div class="form-row odd">
+<label for="trace_ipv6_address_1" id="netdiagmess13">IPv6 Address:</label>
+<input class="gateway_address" id="trace_ipv6_address_1" maxlength="4" name="ipv6_address_1" type="text" value=""/>:
+				<label class="acs-hide" for="trace_ipv6_address_2"></label>
+<input class="gateway_address" id="trace_ipv6_address_2" maxlength="4" name="ipv6_address_2" type="text" value=""/>:
+				<label class="acs-hide" for="trace_ipv6_address_3"></label>
+<input class="gateway_address" id="trace_ipv6_address_3" maxlength="4" name="ipv6_address_3" type="text" value=""/>:
+				<label class="acs-hide" for="trace_ipv6_address_4"></label>
+<input class="gateway_address" id="trace_ipv6_address_4" maxlength="4" name="ipv6_address_4" type="text" value=""/>:
+				<label class="acs-hide" for="trace_ipv6_address_5"></label>
+<input class="gateway_address" id="trace_ipv6_address_5" maxlength="4" name="ipv6_address_5" type="text" value=""/>:
+				<label class="acs-hide" for="trace_ipv6_address_6"></label>
+<input class="gateway_address" id="trace_ipv6_address_6" maxlength="4" name="ipv6_address_6" type="text" value=""/>:
+				<label class="acs-hide" for="trace_ipv6_address_7"></label>
+<input class="gateway_address" id="trace_ipv6_address_7" maxlength="4" name="ipv6_address_7" type="text" value=""/>:
+				<label class="acs-hide" for="trace_ipv6_address_8"></label>
+<input class="gateway_address" id="trace_ipv6_address_8" maxlength="4" name="ipv6_address_8" type="text" value=""/>
+<input class="btn diag_float" id="trace_ipv6" name="trace_ipv6" type="button" value="Start Traceroute"/>
+</div>
+</div> </form>
+</div></body></html>

@@ -1,0 +1,12 @@
+# Used by CI for the Home Assistant blueprints and examples (`yamllint -c .yamllint.yml ...`).
+# The blueprints use Home Assistant's `!input` tag; yamllint accepts unknown tags.
+extends: default
+rules:
+  document-start: disable
+  line-length:
+    max: 200
+    allow-non-breakable-inline-mappings: true
+  truthy:
+    check-keys: false
+  comments:
+    min-spaces-from-content: 1

@@ -11,37 +11,116 @@
 </head>
 <body>
   <header>
-    <h1>Cable modem</h1>
+    <h1 id="title" data-icon="router-network">Cable modem</h1>
     <span id="pill" class="pill na">WAITING FOR FIRST POLL</span>
+    <span id="reason" class="reason" hidden></span>
     <span id="updated" class="muted"></span>
     <span id="version" class="muted"></span>
     <span id="modem" class="muted"></span>
   </header>
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Sections">
+    <button role="tab" id="tab-overview" data-tab="overview" aria-controls="p-overview" aria-selected="true">Overview</button>
+    <button role="tab" id="tab-channels" data-tab="channels" aria-controls="p-channels" aria-selected="false" tabindex="-1">Channels</button>
+    <button role="tab" id="tab-history" data-tab="history" aria-controls="p-history" aria-selected="false" tabindex="-1">History</button>
+    <button role="tab" id="tab-events" data-tab="events" aria-controls="p-events" aria-selected="false" tabindex="-1">Events</button>
+    <button role="tab" id="tab-system" data-tab="system" aria-controls="p-system" aria-selected="false" tabindex="-1">System</button>
+    <button role="tab" id="tab-about" data-tab="about" aria-controls="p-about" aria-selected="false" tabindex="-1">About</button>
+  </nav>
   <div id="banner" class="banner" hidden></div>
   <div id="notes" class="notes muted" hidden></div>
   <div id="appdown" class="banner bad" hidden>cannot reach the app</div>
 
-  <section id="cards" class="cards"></section>
+  <section id="p-overview" role="tabpanel" aria-labelledby="tab-overview">
+    <p id="say" class="say" aria-live="polite"></p>
+    <section id="cards" class="cards" aria-label="Key figures"></section>
+    <section class="ov-card ov-wide ov-hero" aria-labelledby="h-flow"><h2 id="h-flow" data-icon="transit-connection-variant">Signal path</h2>
+      <div id="flow" class="flow"></div>
+      <details class="help"><summary>What am I looking at?</summary>
+        <dl>
+          <dt>Provider</dt><dd>The far end of the cable (the provider's CMTS). Green when the modem says the Internet connection is active.</dd>
+          <dt>The cable</dt><dd>One strand per channel: the upper bundle is downstream (provider to you), the lower one upstream. Thick strands are OFDM / OFDMA blocks, P marks the primary channel. Green is good, amber with a triangle is marginal, a red dashed strand with a cross is not locked. Moving dots show the direction; they stop when the data is old.</dd>
+          <dt>Modem</dt><dd>The four lights and the registration strip are drawn from what the exporter read (channel locks, Internet state, Ethernet links, registration steps). They are not a copy of the lights on the device.</dd>
+          <dt>Your network</dt><dd>The modem's Ethernet ports with their link speed. In bridge mode your own router sits behind one of them.</dd>
+          <dt>Exporter</dt><dd>This program. It reads the modem's status page on a timer; when that fails the link to the modem turns red and says why, and everything upstream of it shows the last good reading in grey.</dd>
+          <dt>Outputs</dt><dd>Where the readings go: Prometheus (/metrics), Home Assistant (MQTT), the local history and this page.</dd>
+        </dl>
+        <p>Point at, or tab to, any part for its numbers; click it for the details.</p>
+      </details></section>
+    <div id="netrow"><div class="netcol">
+      <section id="network" class="ov-card net-card" aria-labelledby="h-net"><div class="nh"><h2 id="h-net" data-icon="ip-network-outline">Network</h2><div id="nethead" class="nhead"></div></div>
+      <div id="netbody"><p class="muted">Waiting for the first reading.</p></div></section>
+      <section class="ov-card dg-card" aria-labelledby="h-diag"><h2 id="h-diag" data-icon="stethoscope">Diagnosis</h2>
+        <div id="diag" class="diag" aria-live="polite"><p class="muted">Looking at the readings...</p></div></section>
+      </div>
+      <section class="ov-card rear-card" aria-labelledby="h-rear"><h2 id="h-rear" data-icon="ethernet">Rear panel</h2><div id="rear" class="flow rearbox"></div><p id="rearnote" class="muted"></p></section>
+    </div>
+    <div id="overview">
+      <section class="ov-card" aria-labelledby="h-gauges"><h2 id="h-gauges" data-icon="speedometer">Signal health</h2><div id="gauges" class="gauges"></div></section>
+      <section class="ov-card" aria-labelledby="h-spec"><h2 id="h-spec" data-icon="chart-bar">Channels by frequency</h2>
+        <div id="specmodes" class="seg" role="group" aria-label="Spectrum measure">
+          <button type="button" data-mode="power" aria-pressed="true">Power</button>
+          <button type="button" data-mode="snr" aria-pressed="false">SNR</button>
+          <button type="button" data-mode="errors" aria-pressed="false">Errors</button>
+        </div>
+        <div id="spectrum" class="spectrum"></div>
+        <p id="specread" class="muted specread" aria-live="off"></p><p id="specnote" class="muted"></p>
+      </section>
+    </div>
+    <div id="overview2">
+      <section class="ov-card" aria-labelledby="h-tl"><h2 id="h-tl" data-icon="timeline-clock-outline">Last 24 hours</h2><div id="timeline" class="timeline"></div><p id="tlnote" class="muted"></p></section>
+    </div>
+  </section>
 
-  <h2>Downstream</h2>
-  <div class="scroll"><table id="ds" class="data"></table></div>
+  <section id="p-channels" role="tabpanel" aria-labelledby="tab-channels" hidden>
+    <h2>Downstream</h2>
+    <div class="scroll"><table id="ds" class="data"></table></div>
+    <h2>Upstream</h2>
+    <div class="scroll"><table id="us" class="data"></table></div>
+  </section>
 
-  <h2>Upstream</h2>
-  <div class="scroll"><table id="us" class="data"></table></div>
+  <section id="p-history" role="tabpanel" aria-labelledby="tab-history" hidden>
+    <div class="toolbar">
+      <div id="ranges" class="ranges"></div>
+      <div id="hmode" class="ranges" role="group" aria-label="Channel charts show">
+        <button type="button" data-mode="summary">Summary</button><button type="button" data-mode="all">All channels</button>
+      </div>
+    </div>
+    <p id="nohistory" class="muted" hidden>History is disabled (HISTORY_ENABLED=false).</p>
+    <div id="chanlegend" class="chanlegend" hidden></div>
+    <p id="chartsnote" class="err muted" hidden></p>
+    <div id="charts" class="charts"></div>
+  </section>
 
-  <h2>History</h2>
-  <div id="ranges" class="ranges"></div>
-  <p id="nohistory" class="muted" hidden>History is disabled (HISTORY_ENABLED=false).</p>
-  <div id="charts" class="charts"></div>
+  <section id="p-events" role="tabpanel" aria-labelledby="tab-events" hidden>
+    <h2>Events</h2>
+    <p id="eventsnote" class="err muted" hidden></p>
+    <div class="scroll"><table id="events" class="data"></table></div>
+  </section>
 
-  <h2>Events</h2>
-  <div class="scroll"><table id="events" class="data"></table></div>
+  <section id="p-system" role="tabpanel" aria-labelledby="tab-system" hidden>
+    <div id="system"></div>
+  </section>
 
-  <h2>Signal levels</h2>
-  <div class="scroll"><table id="legend" class="data"></table></div>
-  <p id="legendnote" class="muted"></p>
+  <section id="p-about" role="tabpanel" aria-labelledby="tab-about" hidden>
+    <h2>Signal levels</h2>
+    <div class="scroll"><table id="legend" class="data"></table></div>
+    <p id="legendnote" class="muted"></p>
+    <h2>About</h2>
+    <p id="aboutver" class="muted"></p>
+    <p class="muted">
+      Documentation and source: github.com/mzac/rdkb-modem-exporter.
+      Metrics for Prometheus are at <a href="metrics">/metrics</a>.
+      The signal path and the rear panel are this project's own drawings, not pictures of a device; the rear panel's
+      lights come from the data, not from the real LEDs.
+      Icons: Material Design Icons by Pictogrammers (Apache License 2.0). Charts: uPlot (MIT).
+    </p>
+  </section>
 
   <script src="static/vendor/uPlot.iife.min.js"></script>
+  <script src="static/icons.js"></script>
   <script src="static/app.js"></script>
+  <script src="static/overview.js"></script>
+  <script src="static/diagnosis.js"></script>
+  <script src="static/addr.js"></script>
 </body>
 </html>

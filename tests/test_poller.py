@@ -93,7 +93,7 @@ def test_success_path_updates_everything(stats_html, tmp_path):
     r = p.poll_once()
     assert r.ok and len(r.snapshot.downstream) == 33
     v = state.view()
-    assert v.up and v.snapshot is r.snapshot and v.scrapes["success"] == 1
+    assert v.up and v.snapshot.downstream == r.snapshot.downstream and v.scrapes["success"] == 1
     assert published == [r]
     assert st._query("SELECT COUNT(*) FROM poll")[0][0] == 1
     assert st._query("SELECT COUNT(*) FROM ds_sample")[0][0] == 33

@@ -1,0 +1,47 @@
+blueprint:
+  name: Cable modem - Modem restarted
+  description: >-
+    Notifies when the cable modem has restarted (its "Last Restart" time changed). The exporter
+    keeps that time stable between polls, so only a real restart changes it. Nothing is sent when
+    the sensor merely comes back from unavailable (for example after Home Assistant restarts).
+  domain: automation
+  author: mzac
+  source_url: https://github.com/mzac/rdkb-modem-exporter/blob/main/blueprints/automation/rdkb_modem_exporter/modem_restarted.yaml
+  input:
+    last_restart:
+      name: Last restart sensor
+      description: "Entity: **Last Restart** (sensor) of the cable modem device."
+      selector:
+        entity:
+          filter:
+            - integration: mqtt
+              domain: sensor
+              device_class: timestamp
+    notify:
+      name: Notification
+      description: The action(s) that deliver the message. In them you can use {{ title }} and {{ message }}.
+      selector:
+        action:
+
+mode: queued
+max: 3
+
+triggers:
+  - trigger: state
+    entity_id: !input last_restart
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ trigger.from_state is not none and trigger.to_state is not none
+         and trigger.from_state.state not in ['unknown', 'unavailable', '']
+         and trigger.to_state.state not in ['unknown', 'unavailable', '']
+         and trigger.from_state.state != trigger.to_state.state }}
+
+actions:
+  - variables:
+      title: Cable modem restarted
+      message: >-
+        The cable modem restarted at
+        {{ as_timestamp(trigger.to_state.state) | timestamp_custom('%Y-%m-%d %H:%M') }}.
+  - sequence: !input notify

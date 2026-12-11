@@ -11,7 +11,12 @@ from urllib.parse import urlsplit
 _TRUE = {"true", "1", "yes", "on"}
 _FALSE = {"false", "0", "no", "off"}
 MIN_POLL_INTERVAL = 60
-_SECRET_FIELDS = ("modem_password", "mqtt_password")
+_SECRET_FIELDS = ("modem_password", "mqtt_password", "web_password")
+
+
+ENTITY_GROUPS = (
+    "registration", "system", "lan", "wan", "wifi", "moca", "security", "events", "battery",
+)  # fmt: skip
 
 
 class ConfigError(Exception):
@@ -47,6 +52,12 @@ class Config:
     db_max_mb: int = 256
     expose_wan_ip: bool = True
     debug_save_html: bool = False
+    extended_stats: bool = True
+    extended_interval: int = 600
+    extended_pages: tuple = ()
+    web_username: str = ""
+    web_password: str = ""
+    web_auth_metrics: bool = False
     log_level: str = "INFO"
     log_format: str = "text"
     mqtt_host: str = ""
@@ -59,6 +70,11 @@ class Config:
     device_name: str = "helix_modem"
     mqtt_device_label: str = ""
     mqtt_per_channel: str = "legacy"
+    mqtt_entities: tuple = ()
+
+    @property
+    def web_auth_enabled(self) -> bool:
+        return bool(self.web_username and self.web_password)
 
     @property
     def mqtt_enabled(self) -> bool:
@@ -186,6 +202,30 @@ class Config:
         if require_password and not password and not any("MODEM_PASSWORD" in e for e in errors):
             errors.append("MODEM_PASSWORD (or MODEM_PASSWORD_FILE) is required")
 
+        # Optional web UI login: both or neither
+        web_user = get("WEB_USERNAME")
+        web_pw = env.get("WEB_PASSWORD", "")
+        web_pw_file = get("WEB_PASSWORD_FILE")
+        if web_pw and web_pw_file:
+            errors.append("WEB_PASSWORD and WEB_PASSWORD_FILE are both set: use one")
+        elif web_pw_file:
+            try:
+                web_pw = Path(web_pw_file).read_text(encoding="utf-8").rstrip("\r\n")
+            except OSError as e:
+                errors.append(f"WEB_PASSWORD_FILE: cannot read {web_pw_file!r}: {type(e).__name__}")
+        web_pw_named = bool(web_pw or web_pw_file)
+        if web_user and not web_pw_named:
+            errors.append("WEB_USERNAME is set but WEB_PASSWORD (or WEB_PASSWORD_FILE) is not")
+        elif web_pw_named and not web_user:
+            errors.append("WEB_PASSWORD (or WEB_PASSWORD_FILE) is set but WEB_USERNAME is not")
+        elif web_user and not web_pw and not any("WEB_PASSWORD" in e for e in errors):
+            errors.append("WEB_PASSWORD (or WEB_PASSWORD_FILE) is empty")
+        if ":" in web_user or any(ord(ch) < 32 for ch in web_user):
+            errors.append("WEB_USERNAME must not contain ':' or control characters")
+        web_auth_metrics = get_bool("WEB_AUTH_METRICS", False)
+        if web_auth_metrics and not (web_user and web_pw):
+            errors.append("WEB_AUTH_METRICS=true needs WEB_USERNAME and WEB_PASSWORD")
+
         warnings: list[str] = []
         poll = get_int("POLL_INTERVAL", 120, 1, 3600)
         if poll < MIN_POLL_INTERVAL:
@@ -203,6 +243,22 @@ class Config:
             errors.append(f"DEVICE_NAME: {device!r} must match [A-Za-z0-9_-]+")
             device = "helix_modem"
 
+        entities = tuple(
+            dict.fromkeys(x.strip().lower() for x in get("MQTT_ENTITIES").split(",") if x.strip())
+        )
+        for g in entities:
+            if g not in ENTITY_GROUPS:
+                errors.append(
+                    f"MQTT_ENTITIES: unknown group {g!r} (use {', '.join(ENTITY_GROUPS)})"
+                )
+        from rdkb_modem_exporter.pages import PAGES as _EXT
+
+        ext_pages = tuple(
+            dict.fromkeys(x.strip().lower() for x in get("EXTENDED_PAGES").split(",") if x.strip())
+        )
+        for g in ext_pages:
+            if g not in {p.name for p in _EXT}:
+                errors.append(f"EXTENDED_PAGES: unknown page {g!r}")
         tls = get_bool("MQTT_TLS", False)
         tls_insecure = get_bool("MQTT_TLS_INSECURE", False)
         if tls_insecure and not tls:
@@ -232,6 +288,12 @@ class Config:
             db_max_mb=get_int("DB_MAX_MB", 256, 16, 10240),
             expose_wan_ip=get_bool("EXPOSE_WAN_IP", True),
             debug_save_html=get_bool("DEBUG_SAVE_HTML", False),
+            extended_stats=get_bool("EXTENDED_STATS", True),
+            extended_interval=get_int("EXTENDED_INTERVAL", 600, 300, 86400),
+            extended_pages=ext_pages,
+            web_username=web_user,
+            web_password=web_pw,
+            web_auth_metrics=web_auth_metrics,
             log_level=get_enum("LOG_LEVEL", "INFO", ("DEBUG", "INFO", "WARNING", "ERROR"), False),
             log_format=get_enum("LOG_FORMAT", "text", ("text", "json")),
             mqtt_host=get("MQTT_HOST"),
@@ -244,6 +306,7 @@ class Config:
             device_name=device,
             mqtt_device_label=get("MQTT_DEVICE_LABEL").strip()[:100],
             mqtt_per_channel=get_enum("MQTT_PER_CHANNEL", "legacy", ("legacy", "all", "none")),
+            mqtt_entities=entities,
         )
         if errors:
             raise ConfigError(errors)
@@ -265,4 +328,6 @@ class Config:
             "db_max_mb": self.db_max_mb,
             "mqtt_enabled": self.mqtt_enabled,
             "expose_wan_ip": self.expose_wan_ip,
+            "web_auth": self.web_auth_enabled,
+            "web_auth_metrics": self.web_auth_metrics and self.web_auth_enabled,
         }

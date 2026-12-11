@@ -8,16 +8,31 @@ import sqlite3
 import time
 from pathlib import Path
 
+from rdkb_modem_exporter import thresholds as th
+from rdkb_modem_exporter.events import severity_of
 from rdkb_modem_exporter.models import PollResult
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 DAY = 86400
 WRAP32 = 1 << 32
 # deltas are kept across a gap (backoff, outage) as long as the modem did not reboot
 DELTA_MAX_GAP = 2 * 3600
-_SCHEMA = """
+# tables new in schema 2 (also created when a v1 file is opened)
+_V2_TABLES = """
+CREATE TABLE IF NOT EXISTS ext_sample (ts INTEGER NOT NULL, key TEXT NOT NULL, value REAL,
+  PRIMARY KEY (ts, key)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS modem_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, dedupe TEXT UNIQUE NOT NULL, log TEXT NOT NULL,
+  ts_modem TEXT, ts_utc INTEGER, level TEXT, message TEXT, type TEXT NOT NULL DEFAULT 'other',
+  self INTEGER NOT NULL DEFAULT 0, baseline INTEGER NOT NULL DEFAULT 0, first_seen INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS modem_log_ts ON modem_log(ts_utc);
+CREATE TABLE IF NOT EXISTS own_login (ts INTEGER PRIMARY KEY);
+"""
+_SCHEMA = (
+    """
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE poll (
   ts INTEGER PRIMARY KEY, ok INTEGER NOT NULL, reason TEXT NOT NULL DEFAULT '',
@@ -40,11 +55,14 @@ CREATE TABLE us_sample (
 ) WITHOUT ROWID;
 CREATE TABLE event (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  ts INTEGER NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL
+  ts INTEGER NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL,
+  severity TEXT NOT NULL DEFAULT 'info', source TEXT NOT NULL DEFAULT 'derived', incident INTEGER
 );
 CREATE INDEX event_ts ON event(ts);
 """
-_DATA_TABLES = ("poll", "ds_sample", "us_sample", "event")
+    + _V2_TABLES
+)
+_DATA_TABLES = ("poll", "ds_sample", "us_sample", "event", "ext_sample")
 
 
 def counter_delta(new: int, old: int, same_boot: bool) -> tuple[int | None, bool]:
@@ -113,8 +131,39 @@ class Storage:
         if not have:
             con.executescript(_SCHEMA)
             con.execute("INSERT INTO meta VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
+        else:
+            self._migrate(con)
         self._con = con
         self._load_prev()
+
+    @staticmethod
+    def _migrate(con: sqlite3.Connection) -> None:
+        """Bring an older file up to SCHEMA_VERSION (rows are kept)."""
+        row = con.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+        have = int(row[0]) if row else 1
+        if have >= SCHEMA_VERSION:
+            return
+        con.execute("BEGIN")
+        try:
+            if have < 2:
+                cols = {r[1] for r in con.execute("PRAGMA table_info(event)")}
+                for col, ddl in (
+                    ("severity", "TEXT NOT NULL DEFAULT 'info'"),
+                    ("source", "TEXT NOT NULL DEFAULT 'derived'"),
+                    ("incident", "INTEGER"),
+                ):
+                    if col not in cols:
+                        con.execute(f"ALTER TABLE event ADD COLUMN {col} {ddl}")  # noqa: S608
+                for stmt in _V2_TABLES.split(";"):
+                    if stmt.strip():
+                        con.execute(stmt)
+            con.execute(
+                "INSERT OR REPLACE INTO meta VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),)
+            )
+            con.execute("COMMIT")
+        except sqlite3.Error:
+            con.execute("ROLLBACK")
+            raise
 
     def _healthy(self) -> bool:
         try:
@@ -178,13 +227,17 @@ class Storage:
             self._err_seen[msg] = now
             log.error("history write failed: %s", msg)
 
-    def add_event(self, kind: str, detail: str, ts: float | None = None) -> None:
+    def add_event(
+        self, kind: str, detail: str, ts: float | None = None, source: str = "derived"
+    ) -> None:
         if self._con is None:
             return
         try:
+            t = int(ts if ts is not None else self.clock())
             self._con.execute(
-                "INSERT INTO event (ts, kind, detail) VALUES (?,?,?)",
-                (int(ts if ts is not None else self.clock()), kind, detail[:300]),
+                "INSERT INTO event (ts, kind, detail, severity, source, incident) "
+                "VALUES (?,?,?,?,?,?)",
+                (t, kind, detail[:300], severity_of(kind, detail), source, t),
             )
         except sqlite3.Error as e:
             self._log_write_error(str(e))
@@ -281,6 +334,7 @@ class Storage:
         wan = info.wan_ipv4
         if wan and prev.get("wan") and wan != prev["wan"]:
             events.append(("wan_ip_changed", f"{prev['wan']} -> {wan}"))
+        events += self._derived_events(snap, ts, sums, prev)
 
         con.execute("BEGIN")
         try:
@@ -327,11 +381,119 @@ class Storage:
         )
         return events
 
+    # -- derived events (2.1) ------------------------------------------------------------
+    @staticmethod
+    def _first_fact(snap, band: str) -> str:
+        for c in snap.downstream:
+            if th.classify_ds_power(c.power_dbmv, c.kind) == band:
+                return f"downstream power {c.power_dbmv} dBmV on ch {c.channel_id}"
+            if th.classify_ds_snr(c.snr_db, c.kind) == band:
+                return f"downstream SNR {c.snr_db} dB on ch {c.channel_id}"
+        for u in snap.upstream:
+            if th.classify_us_power(u.power_dbmv, u.kind) == band:
+                return f"upstream power {u.power_dbmv} dBmV on ch {u.channel_id}"
+        return "all signal measures are in range"
+
+    def _derived_events(self, snap, ts: int, sums: dict, prev: dict) -> list[tuple[str, str]]:
+        ev: list[tuple[str, str]] = []
+        info = snap.info
+        ds, us = snap.downstream, snap.upstream
+        # registration steps
+        if info.registration is not None:
+            cur = tuple(s.complete for s in info.registration)
+            old = prev.get("reg")
+            if old is not None and cur != old:
+                bad = next((s for s in info.registration if not s.complete), None)
+                if bad is not None:
+                    ev.append(("registration_changed", f"incomplete: {bad.label} is {bad.state}"))
+                else:
+                    ev.append(("registration_changed", "complete"))
+            prev["reg"] = cur
+        if info.primary_downstream is not None:
+            old = prev.get("primary")
+            if old is not None and old != info.primary_downstream:
+                ev.append(("primary_channel_changed", f"{old} -> {info.primary_downstream}"))
+            prev["primary"] = info.primary_downstream
+        if info.firmware:
+            if prev.get("firmware") and prev["firmware"] != info.firmware:
+                ev.append(("firmware_changed", f"{prev['firmware']} -> {info.firmware}"))
+            prev["firmware"] = info.firmware
+        if info.bridge_mode is not None:
+            old = prev.get("bridge")
+            if old is not None and old != info.bridge_mode:
+                ev.append(
+                    ("bridge_mode_changed", "bridge -> router" if old else "router -> bridge")
+                )
+            prev["bridge"] = info.bridge_mode
+        lease = info.dhcp_lease_remaining_s
+        if lease is not None:
+            if prev.get("lease") is not None and lease > prev["lease"] + 600:
+                ev.append(("lease_renewed", ""))
+            prev["lease"] = lease
+        # signal band: must differ for two polls in a row before it counts
+        bands = [th.classify_ds_power(c.power_dbmv, c.kind) for c in ds]
+        bands += [th.classify_ds_snr(c.snr_db, c.kind) for c in ds]
+        bands += [th.classify_us_power(c.power_dbmv, c.kind) for c in us]
+        cur = th.worst_band(bands)
+        if cur != th.NA:
+            stable = prev.get("band")
+            if stable is None:
+                prev["band"] = cur
+            elif cur == stable:
+                prev["band_pending"] = None
+            elif prev.get("band_pending") == cur:
+                ev.append(
+                    ("signal_band_changed", f"{stable} -> {cur}: {self._first_fact(snap, cur)}")
+                )
+                prev["band"], prev["band_pending"] = cur, None
+            else:
+                prev["band_pending"] = cur
+        # power jumps between two polls <= 15 min apart
+        for label, chans in (("downstream", ds), ("upstream", us)):
+            now_p = {
+                c.channel_id: c.power_dbmv for c in chans if c.locked and c.power_dbmv is not None
+            }
+            old_p = prev.get(f"pw_{label}")
+            if old_p is not None and ts - prev.get("ts", 0) <= 900:
+                diffs = [now_p[k] - old_p[k] for k in now_p if k in old_p]
+                big = [d for d in diffs if abs(d) >= 3.0]
+                if big:
+                    mean = sum(big) / len(big)
+                    mx = max(big, key=abs)
+                    ev.append(
+                        (
+                            "power_jump",
+                            f"{label} power {'dropped' if mean < 0 else 'rose'} "
+                            f"{abs(mx):.1f} dB on {len(big)} channels",
+                        )
+                    )
+            prev[f"pw_{label}"] = now_p
+        # uncorrectable burst: opens once, closes after 3 clean polls
+        x, c_, u_ = sums.get("x"), sums.get("c"), sums.get("u")
+        if x is not None:
+            total = (x or 0) + (c_ or 0) + (u_ or 0)
+            ratio = x / total if total else 0.0
+            hot = x >= 100 or ratio >= th.ERROR_RATIO_BAD
+            if hot:
+                prev["clean"] = 0
+                if not prev.get("burst"):
+                    prev["burst"] = True
+                    sev = "crit" if ratio >= th.ERROR_RATIO_BAD else "warn"
+                    mins = max(1, round((ts - prev.get("ts", ts - 120)) / 60))
+                    ev.append(("uncorrectable_burst", f"{sev}: {x:,} in {mins} min"))
+            elif prev.get("burst"):
+                prev["clean"] = prev.get("clean", 0) + 1
+                if prev["clean"] >= 3:
+                    prev["burst"] = False
+                    ev.append(("uncorrectable_burst_end", ""))
+        return ev
+
     def _write_events(self, ts: int, events: list[tuple[str, str]]) -> None:
         if events and self._con is not None:
             self._con.executemany(
-                "INSERT INTO event (ts, kind, detail) VALUES (?,?,?)",
-                [(ts, k, d[:300]) for k, d in events],
+                "INSERT INTO event (ts, kind, detail, severity, source, incident) "
+                "VALUES (?,?,?,?, 'derived', ?)",
+                [(ts, k, d[:300], severity_of(k, d), ts) for k, d in events],
             )
 
     # -- retention ---------------------------------------------------------------------
@@ -417,11 +579,18 @@ class Storage:
                 out.setdefault(ch, {})[name] = {"corrected": c, "uncorrectable": x}
         return out
 
-    def events(self, limit: int = 100) -> list[dict]:
+    def events(self, limit: int = 100, since: int | None = None) -> list[dict]:
+        where, args = ("WHERE ts >= ? ", (int(since), limit)) if since else ("", (limit,))
         rows = self._query(
-            "SELECT ts, kind, detail FROM event ORDER BY ts DESC, id DESC LIMIT ?", (limit,)
+            "SELECT ts, kind, detail, severity, source, incident FROM event "  # noqa: S608
+            + where
+            + "ORDER BY ts DESC, id DESC LIMIT ?",
+            args,
         )
-        return [{"ts": t, "kind": k, "detail": d} for t, k, d in rows]
+        return [
+            {"ts": t, "kind": k, "detail": d, "severity": sv, "source": so, "incident": inc}
+            for t, k, d, sv, so, inc in rows
+        ]
 
     def step_for(self, start: float, end: float, max_points: int = 600) -> int:
         return max(self.poll_interval, math.ceil((end - start) / max_points))

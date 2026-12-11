@@ -1,0 +1,86 @@
+<html><head></head><body><div id="bridmess"><p class="bridmar">The Device is currently in Bridge Mode.</p></div><div id="content">
+<h1 id="remhead">Advanced &gt; Remote Management</h1>
+<div id="educational-tip">
+<p class="tip" id="remtip1">Remote Management allows the gateway to be accessed remotely by a customer account representative to perform troubleshooting or maintenance.</p>
+<p class="hidden" id="remtip2">Remote Management can be used via HTTP and HTTPS.</p>
+<p class="hidden" id="remtip3">REDACTED</p>
+<p class="hidden" id="remtip4">It's the same way to configure HTTPS.</p>
+<p class="hidden" id="remtip5">Select whether you would like to have Remote Management open to all Internet IP Addresses, an Internet IP Address range, or a single Internet IP Address.</p>
+</div>
+<form action="" id="pageForm" method="">
+<div class="module forms">
+<h2 id="remloc1">Remote Management</h2>
+<div class="form-row">
+<label for="http">HTTP: <input id="http" maxlength="5" name="http" size="7" type="text" value=""/></label>
+<span id="http_switch"></span>
+</div>
+<div class="form-row">
+<label for="https">HTTPS: <input id="https" maxlength="5" name="https" size="7" type="text" value=""/></label>
+<span id="https_switch"></span>
+</div>
+<div class="form-row">
+<p class="remote_https"><strong>
+<span id="remmess1">Remote Management Address (IPv4):</span>REDACTED<br/>
+<span id="remmess2">Remote Management Address (IPv6):</span>
+</strong></p>
+</div>
+<p class="remote_enable error" id="message_note">Please enable HTTP or HTTPS to configure Remote Access Allowed From.</p>
+</div> <div class="module forms">
+<h2 id="remmess3">Remote Access Allowed From</h2><br/>
+<h3><input id="single" name="single" type="radio" value=""/><label class="acs-hide" for="single"></label><b id="remmess4">Single Computer</b><br/></h3>
+<div class="form-row">
+<label for="ip_address_1" id="ipvaddloc1">IPv4 Address:</label>
+<input disabled="disabled" id="ip_address_1" maxlength="3" name="ip_address_1" size="5" type="text"/><label class="acs-hide" for="ip_address_2"></label>REDACTED<input disabled="disabled" id="ip_address_2" maxlength="3" name="ip_address_2" size="5" type="text"/><label class="acs-hide" for="ip_address_3"></label>REDACTED<input disabled="disabled" id="ip_address_3" maxlength="3" name="ip_address_3" size="5" type="text"/><label class="acs-hide" for="ip_address_4"></label>REDACTED<input disabled="disabled" id="ip_address_4" maxlength="3" name="ip_address_4" size="5" type="text"/>
+</div>
+<div class="form-row">
+<label for="ipv6_address_1" id="netdiagmess13">IPv6 Address:</label>
+<input class="ipv6-input" disabled="disabled" id="ipv6_address_1" maxlength="4" name="ipv6_address_1" type="text"/><label class="acs-hide" for="ipv6_address_2"></label>
+			:<input class="ipv6-input" disabled="disabled" id="ipv6_address_2" maxlength="4" name="ipv6_address_2" type="text"/><label class="acs-hide" for="ipv6_address_3"></label>
+			:<input class="ipv6-input" disabled="disabled" id="ipv6_address_3" maxlength="4" name="ipv6_address_3" type="text"/><label class="acs-hide" for="ipv6_address_4"></label>
+			:<input class="ipv6-input" disabled="disabled" id="ipv6_address_4" maxlength="4" name="ipv6_address_4" type="text"/><label class="acs-hide" for="ipv6_address_5"></label>
+			:<input class="ipv6-input" disabled="disabled" id="ipv6_address_5" maxlength="4" name="ipv6_address_5" type="text"/><label class="acs-hide" for="ipv6_address_6"></label>
+			:<input class="ipv6-input" disabled="disabled" id="ipv6_address_6" maxlength="4" name="ipv6_address_6" type="text"/><label class="acs-hide" for="ipv6_address_7"></label>
+			:<input class="ipv6-input" disabled="disabled" id="ipv6_address_7" maxlength="4" name="ipv6_address_7" type="text"/><label class="acs-hide" for="ipv6_address_8"></label>
+			:<input class="ipv6-input" disabled="disabled" id="ipv6_address_8" maxlength="4" name="ipv6_address_8" type="text"/>
+</div>
+<h3> <input id="range" name="single" type="radio" value=""/><label class="acs-hide" for="range"></label><b id="remmess5">Range Of IPs</b></h3>
+<div class="form-row">
+<label for="rangeip_address_1" id="remmess6">Start IPv4 Address:</label>
+<input disabled="disabled" id="rangeip_address_1" maxlength="3" name="rangeip_address_1" size="5" type="text"/><label class="acs-hide" for="rangeip_address_2"></label>REDACTED<input disabled="disabled" id="rangeip_address_2" maxlength="3" name="rangeip_address_2" size="5" type="text"/><label class="acs-hide" for="rangeip_address_3"></label>REDACTED<input disabled="disabled" id="rangeip_address_3" maxlength="3" name="rangeip_address_3" size="5" type="text"/><label class="acs-hide" for="rangeip_address_4"></label>REDACTED<input disabled="disabled" id="rangeip_address_4" maxlength="3" name="rangeip_address_4" size="5" type="text"/>
+</div>
+<div class="form-row">
+<label for="endip_address_1" id="remmess7">End IPv4 Address:</label>
+<input disabled="disabled" id="endip_address_1" maxlength="3" name="endip_address_1" size="5" type="text"/><label class="acs-hide" for="endip_address_2"></label>REDACTED<input disabled="disabled" id="endip_address_2" maxlength="3" name="endip_address_2" size="5" type="text"/><label class="acs-hide" for="endip_address_3"></label>REDACTED<input disabled="disabled" id="endip_address_3" maxlength="3" name="endip_address_3" size="5" type="text"/><label class="acs-hide" for="endip_address_4"></label>REDACTED<input disabled="disabled" id="endip_address_4" maxlength="3" name="endip_address_4" size="5" type="text"/>
+</div>
+<div class="form-row">
+<label for="rangeipv6_address_1" id="remmess8">Start IPv6 Address:</label>
+<input class="ipv6-input" disabled="disabled" id="rangeipv6_address_1" maxlength="4" name="rangeipv6_address_1" type="text"/><label class="acs-hide" for="rangeipv6_address_2"></label>
+			:<input class="ipv6-input" disabled="disabled" id="rangeipv6_address_2" maxlength="4" name="rangeipv6_address_2" type="text"/><label class="acs-hide" for="rangeipv6_address_3"></label>
+			:<input class="ipv6-input" disabled="disabled" id="rangeipv6_address_3" maxlength="4" name="rangeipv6_address_3" type="text"/><label class="acs-hide" for="rangeipv6_address_4"></label>
+			:<input class="ipv6-input" disabled="disabled" id="rangeipv6_address_4" maxlength="4" name="rangeipv6_address_4" type="text"/><label class="acs-hide" for="rangeipv6_address_5"></label>
+			:<input class="ipv6-input" disabled="disabled" id="rangeipv6_address_5" maxlength="4" name="rangeipv6_address_5" type="text"/><label class="acs-hide" for="rangeipv6_address_6"></label>
+			:<input class="ipv6-input" disabled="disabled" id="rangeipv6_address_6" maxlength="4" name="rangeipv6_address_6" type="text"/><label class="acs-hide" for="rangeipv6_address_7"></label>
+			:<input class="ipv6-input" disabled="disabled" id="rangeipv6_address_7" maxlength="4" name="rangeipv6_address_7" type="text"/><label class="acs-hide" for="rangeipv6_address_8"></label>
+			:<input class="ipv6-input" disabled="disabled" id="rangeipv6_address_8" maxlength="4" name="rangeipv6_address_8" type="text"/>
+</div>
+<div class="form-row">
+<label for="endipv6_address_1" id="remmess9">End IPv6 Address:</label>
+<input class="ipv6-input" disabled="disabled" id="endipv6_address_1" maxlength="4" name="endipv6_address_1" type="text"/><label class="acs-hide" for="endipv6_address_2"></label>
+			:<input class="ipv6-input" disabled="disabled" id="endipv6_address_2" maxlength="4" name="endipv6_address_2" type="text"/><label class="acs-hide" for="endipv6_address_3"></label>
+			:<input class="ipv6-input" disabled="disabled" id="endipv6_address_3" maxlength="4" name="endipv6_address_3" type="text"/><label class="acs-hide" for="endipv6_address_4"></label>
+			:<input class="ipv6-input" disabled="disabled" id="endipv6_address_4" maxlength="4" name="endipv6_address_4" type="text"/><label class="acs-hide" for="endipv6_address_5"></label>
+			:<input class="ipv6-input" disabled="disabled" id="endipv6_address_5" maxlength="4" name="endipv6_address_5" type="text"/><label class="acs-hide" for="endipv6_address_6"></label>
+			:<input class="ipv6-input" disabled="disabled" id="endipv6_address_6" maxlength="4" name="endipv6_address_6" type="text"/><label class="acs-hide" for="endipv6_address_7"></label>
+			:<input class="ipv6-input" disabled="disabled" id="endipv6_address_7" maxlength="4" name="endipv6_address_7" type="text"/><label class="acs-hide" for="endipv6_address_8"></label>
+			:<input class="ipv6-input" disabled="disabled" id="endipv6_address_8" maxlength="4" name="endipv6_address_8" type="text"/>
+</div>
+<h3><input checked="checked" id="any" name="single" type="radio" value=""/><label class="acs-hide" for="any"></label><b id="remmess10">Any Computer</b></h3>
+<div>
+<p id="remmess11"> Note: This option will allow any computer on the Internet to access your network and may cause a security risk.</p>
+</div>
+</div>
+<div class="form-btn">
+<input class="btn" id="btn-save" type="button" value="Save"/>
+</div>
+</form>
+</div></body></html>

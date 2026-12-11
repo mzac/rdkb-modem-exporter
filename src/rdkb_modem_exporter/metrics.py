@@ -121,6 +121,20 @@ class ModemCollector:
         if snap is not None and now - snap.ts <= cfg.stale_after:
             yield from self._snapshot_families(snap)
 
+        c = CounterMetricFamily(
+            P + "reboots", "Modem restarts (uptime reset) seen by this process since start."
+        )
+        c.add_metric([], v.reboots)
+        yield c
+        c = CounterMetricFamily(
+            P + "events",
+            "Derived events since this process started, by kind and severity.",
+            labels=["kind", "severity"],
+        )
+        for (kind, sev), n in sorted(v.event_counts.items()):
+            c.add_metric([kind, sev], n)
+        yield c
+
         g = _g("mqtt_enabled", "1 if MQTT publishing is configured.")
         g.add_metric([], 1 if cfg.mqtt_enabled else 0)
         yield g
@@ -149,6 +163,7 @@ class ModemCollector:
             yield c
 
     def _snapshot_families(self, snap):
+        v = self.state.view()
         info = snap.info
         s = summarize(snap)
         g = _g(
@@ -174,6 +189,69 @@ class ModemCollector:
         if info.uptime_seconds is not None:
             g = _g("uptime_seconds", "Modem uptime as reported by the modem.")
             g.add_metric([], info.uptime_seconds)
+            yield g
+        ext = v.extended
+        mem = (ext.get("hardware") or {}).get("memory") or {}
+        if mem:
+            g = _g("memory_bytes", "Modem memory by kind (hardware page).", ["kind"])
+            for k, n in sorted(mem.items()):
+                g.add_metric([k], n)
+            yield g
+        ports = (ext.get("lan") or {}).get("ports") or []
+        if ports:
+            g = _g("lan_port_up", "1 if the Ethernet port has a link.", ["port"])
+            for p in ports:
+                g.add_metric([str(p["port"])], 1 if p["up"] else 0)
+            yield g
+            g = _g("lan_port_speed_bits_per_second", "Negotiated Ethernet speed.", ["port"])
+            for p in ports:
+                if p.get("speed_bps") is not None:
+                    g.add_metric([str(p["port"])], p["speed_bps"])
+            yield g
+        conn = ext.get("connection_status") or {}
+        if "lan_clients" in conn:
+            g = _g("lan_clients", "Clients the modem lists on the LAN.")
+            g.add_metric([], conn["lan_clients"])
+            yield g
+        if v.pages:
+            g = _g("page_up", "1 if the last read of the extended page worked.", ["page"])
+            g2 = _g(
+                "page_last_success_timestamp_seconds",
+                "Unix time of the last good read of the extended page.",
+                ["page"],
+            )
+            for name, pg in sorted(v.pages.items()):
+                g.add_metric([name], 1 if pg.get("ok") else 0)
+                if pg.get("last_success"):
+                    g2.add_metric([name], pg["last_success"])
+            yield g
+            yield g2
+        if info.boot_ts is not None:
+            g = _g(
+                "boot_timestamp_seconds",
+                "Unix time the modem booted (now minus uptime, held steady against jitter).",
+            )
+            g.add_metric([], info.boot_ts)
+            yield g
+        if info.registration is not None:
+            g = _g("cm_registered", "1 if all seven registration steps are complete.")
+            g.add_metric([], 1 if all(x.complete for x in info.registration) else 0)
+            yield g
+            g = _g("cm_init_step_complete", "1 if the registration step is Complete.", ["step"])
+            for x in info.registration:
+                g.add_metric([x.key], 1 if x.complete else 0)
+            yield g
+        if info.primary_downstream is not None:
+            g = _g("primary_downstream_channel", "Channel ID of the primary downstream channel.")
+            g.add_metric([], info.primary_downstream)
+            yield g
+        if info.dhcp_lease_remaining_s is not None:
+            g = _g("dhcp_lease_remaining_seconds", "Time left on the WAN DHCP lease.", ["family"])
+            g.add_metric(["4"], info.dhcp_lease_remaining_s)
+            yield g
+        if info.bridge_mode is not None:
+            g = _g("bridge_mode", "1 if the modem reports bridge mode.")
+            g.add_metric([], 1 if info.bridge_mode else 0)
             yield g
         for name, doc, key in (
             ("downstream_channels", "Downstream channels listed by the modem.", "ds_total"),

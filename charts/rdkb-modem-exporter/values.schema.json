@@ -92,6 +92,14 @@
       },
       "additionalProperties": false
     },
+    "extended": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "interval": {"type": "integer", "minimum": 300, "maximum": 86400},
+        "pages": {"type": "string"}
+      }
+    },
     "pollInterval": {
       "type": "integer",
       "minimum": 60,
@@ -181,6 +189,9 @@
           "type": "string",
           "maxLength": 100
         },
+        "entities": {
+          "type": "string"
+        },
         "perChannel": {
           "enum": [
             "legacy",
@@ -210,6 +221,12 @@
           "type": "string"
         },
         "mqttPassword": {
+          "type": "string"
+        },
+        "webUsername": {
+          "type": "string"
+        },
+        "webPassword": {
           "type": "string"
         }
       }
@@ -446,6 +463,31 @@
     },
     "priorityClassName": {
       "type": "string"
+    },
+    "web": {
+      "type": "object",
+      "properties": {
+        "auth": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "username": {
+              "type": "string",
+              "pattern": "^[^:]*$"
+            },
+            "password": {
+              "type": "string"
+            },
+            "metrics": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

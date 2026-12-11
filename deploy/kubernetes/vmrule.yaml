@@ -193,3 +193,10 @@ spec:
           annotations:
             summary: Cable modem rebooted
             description: "Modem uptime is {{ $value | humanizeDuration }}."
+        - alert: RdkbModemNotRegistered
+          expr: rdkb_modem_cm_registered == 0
+          for: 5m
+          labels: {severity: critical}
+          annotations:
+            summary: Cable modem is not fully registered with the provider
+            description: "At least one of the seven registration steps is not Complete (see rdkb_modem_cm_init_step_complete)."

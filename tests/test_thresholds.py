@@ -39,7 +39,8 @@ def test_us_power_ofdma_has_no_band():
 
 @pytest.mark.parametrize(
     "unc,total,band",
-    [(0, 1000, "good"), (1, 1_000_000, "marginal"), (1, 10_000, "bad"), (1, 20_000, "marginal"),
+    [(0, 1000, "good"), (1, 1_000_000, "marginal"), (1, 2_000_000, "good"), (1, 10_000, "bad"), (1, 20_000, "marginal"),
+     (1, 1_000_000_000, "good"), (99, 100_000_000, "good"), (100, 100_000_000, "marginal"),
      (5, 0, "na"), (None, 5, "na"), (5, None, "na")],
 )  # fmt: skip
 def test_error_ratio(unc, total, band):
@@ -80,3 +81,38 @@ def test_summarize_empty_is_none():
     s = summarize(Snapshot(0, ModemInfo()))
     assert s["ds_snr_min"] is None and s["us_power_avg"] is None
     assert s["total_corrected"] is None and s["ds_total"] == 0
+
+
+@pytest.mark.parametrize(
+    "ratio,band",
+    [(0, "good"), (9.9e-7, "good"), (1e-6, "marginal"), (9.9e-5, "marginal"), (1e-4, "bad")],
+)
+def test_error_ratio_floor_boundaries(ratio, band):
+    total = 10**12
+    assert th.classify_error_ratio(round(ratio * total), total) == band
+
+
+def test_bands_agree_with_the_classifiers():
+    b = th.bands()
+    lo, hi = b["ds_power"]["good"]
+    assert th.classify_ds_power(lo) == "good" and th.classify_ds_power(lo - 0.01) == "marginal"
+    assert th.classify_ds_power(hi) == "good" and th.classify_ds_power(hi + 0.01) == "marginal"
+    assert th.classify_ds_power(b["ds_power"]["marginal"][0] - 0.01) == "bad"
+    for key, kind in (("ds_snr_qam", "sc-qam"), ("ds_snr_ofdm", "ofdm")):
+        assert th.classify_ds_snr(b[key]["good_min"], kind) == "good"
+        assert th.classify_ds_snr(b[key]["good_min"] - 0.01, kind) == "marginal"
+        assert th.classify_ds_snr(b[key]["marginal_min"] - 0.01, kind) == "bad"
+    us = b["us_power"]
+    assert th.classify_us_power(us["good"][0], "sc-qam") == "good"
+    assert th.classify_us_power(us["marginal"][0] - 0.01, "sc-qam") == "bad"
+    assert b["error_ratio"]["marginal_min"] == th.ERROR_RATIO_MARGINAL
+    for dom in (b["ds_power"], b["ds_snr_qam"], b["ds_snr_ofdm"], b["us_power"]):
+        assert dom["domain"][0] < dom["domain"][1]
+
+
+def test_as_table_text_agrees_with_the_constants():
+    rows = {r["measure"]: r for r in th.as_table()["rows"]}
+    r = rows["Uncorrectable codeword ratio"]
+    assert r["good"] == "< 1e-6" and r["marginal"].startswith("1e-6") and r["bad"] == ">= 1e-4"
+    assert th.ERROR_RATIO_MARGINAL == 1e-6 and th.ERROR_RATIO_BAD == 1e-4
+    assert th.as_table()["bands"] == th.bands()

@@ -1,0 +1,132 @@
+<html><head></head><body><div id="bridmess"><p class="bridmar">The Device is currently in Bridge Mode.</p></div><div id="content">
+<h1 id="mocahead">Gateway &gt; Connection &gt; MoCA</h1>
+<div id="educational-tip">
+<p class="tip" id="mocamess1">You have the option to enable or disable the Gateway's MoCA Network. </p>
+</div>
+<p class="moca_error error" id="moca_note">MOCA is not supported in High Split configuration.</p>
+<form id="pageForm">
+<fieldset>
+<legend class="acs-hide" id="mocamess3">MoCA information</legend>
+<div class="module forms enable">
+<h2>MoCA</h2>
+<div class="select-row">
+<label>MoCA:</label>
+<span id="moca_switch"></span>
+</div>
+<div class="form-row odd" id="div_channel_switch">
+<label for="channel_selection" id="mocamess4">Channel Selection:</label>
+<input checked="checked" id="scan_auto" name="channel_switch" tabindex="0" type="radio" value=""/>
+<label class="acs-hide" for="scan_auto"></label>
+<b>Scan</b>
+<input id="scan_manual" name="channel_switch" type="radio" value=""/>
+<label class="acs-hide" for="scan_manual"></label>
+<b>Manual</b>
+</div>
+<div class="form-row" id="div_channel_select">
+<label for="mode_option" id="mocamess5">Channel:</label>
+<select disabled="disabled" id="mode_option">
+<option disabled="disabled">-- MoCA 1.1 --</option>
+<option id="d1" selected="selected">D1(1150 MHz)</option>
+<option id="d2">REDACTED</option>
+<option id="d3">REDACTED</option>
+<option id="d4">REDACTED</option>
+<option id="d5">REDACTED</option>
+<option id="d6">REDACTED</option>
+<option id="d7">REDACTED</option>
+<option id="d8">REDACTED</option>
+<option disabled="disabled">-- MoCA 2.0 --</option>
+<option id="d1a">REDACTED</option>
+<option id="d2a">REDACTED</option>
+<option id="d3a">REDACTED</option>
+<option id="d4a">REDACTED</option>
+<option id="d5a">REDACTED</option>
+<option id="d6a">REDACTED</option>
+<option id="d7a">REDACTED</option>
+<option id="d8a">REDACTED</option>
+<option id="d9">REDACTED</option>
+<option id="d9a">REDACTED</option>
+<option id="d10">REDACTED</option>
+<option id="d10a">REDACTED</option>
+</select>
+</div>
+<div class="form-row"> <label>Channel:</label> <span class="readonlyValue">D1(1150 MHz)</span> </div><div class="form-row"> <label id="mocamess6">Preferred Network Controller:</label> <span class="readonlyValue">Yes</span> </div>
+<div class="form-row odd" id="div_beacon_select">
+<label for="beacon_power" id="mocamess7">Beacon Power Reduction(dB):</label>
+<select id="beacon_power">
+<option selected="selected">0</option>
+<option>3</option>
+<option>6</option>
+<option>9</option>
+<option>12</option>
+<option>15</option>
+</select>
+</div>
+<div class="form-row odd" id="div_taboo_list">
+<label id="mocamess8">Taboo Frequency:</label>
+<div class="moca_row1 moca_list1">
+<input class="moca11" id="tf_2" type="checkbox" value=""/> <label class="acs-hide" for="2"></label> <b>1050MHz</b>
+<input class="moca11" id="tf_4" type="checkbox" value=""/> <label class="acs-hide" for="4"></label> <b>1100MHz</b>
+<input class="moca11" id="tf_6" type="checkbox" value=""/> <label class="acs-hide" for="6"></label> <b>1150MHz</b>
+<input class="moca11" id="tf_8" type="checkbox" value=""/> <label class="acs-hide" for="8"></label> <b>1200MHz</b>
+</div>
+<div class="moca_row1 moca_list1">
+<input class="moca11" id="tf_10" type="checkbox" value=""/> <label class="acs-hide" for="10"></label> <b>1250MHz</b>
+<input class="moca11" id="tf_12" type="checkbox" value=""/> <label class="acs-hide" for="12"></label> <b>1300MHz</b>
+<input class="moca11" id="tf_14" type="checkbox" value=""/> <label class="acs-hide" for="14"></label> <b>1350MHz</b>
+<input class="moca11" id="tf_16" type="checkbox" value=""/> <label class="acs-hide" for="16"></label> <b>1400MHz</b>
+</div>
+<div class="moca_row1 moca_list2">
+<input class="moca11" id="tf_18" type="checkbox" value=""/> <label class="acs-hide" for="18"></label> <b>1450MHz</b>
+<input class="moca11" id="tf_20" type="checkbox" value=""/> <label class="acs-hide" for="20"></label> <b>1500MHz</b>
+<input class="moca11" id="tf_24" type="checkbox" value=""/> <label class="acs-hide" for="24"></label> <b>1600MHz</b>
+</div>
+<div class="moca_row2 moca_list2">
+<input class="moca20" id="tf_1" type="checkbox" value=""/> <label class="acs-hide" for="1"></label> <b>1025MHz</b>
+<input class="moca20" id="tf_3" type="checkbox" value=""/> <label class="acs-hide" for="3"></label> <b>1075MHz</b>
+<input class="moca20" id="tf_5" type="checkbox" value=""/> <label class="acs-hide" for="5"></label> <b>1125MHz</b>
+<input class="moca20" id="tf_7" type="checkbox" value=""/> <label class="acs-hide" for="7"></label> <b>1175MHz</b>
+</div>
+<div class="moca_row2 moca_list2">
+<input class="moca20" id="tf_9" type="checkbox" value=""/> <label class="acs-hide" for="9"></label> <b>1225MHz</b>
+<input class="moca20" id="tf_11" type="checkbox" value=""/> <label class="acs-hide" for="11"></label> <b>1275MHz</b>
+<input class="moca20" id="tf_13" type="checkbox" value=""/> <label class="acs-hide" for="13"></label> <b>1325MHz</b>
+<input class="moca20" id="tf_15" type="checkbox" value=""/> <label class="acs-hide" for="15"></label> <b>1375MHz</b>
+</div>
+<div class="moca_row2 moca_list2">
+<input class="moca20" id="tf_17" type="checkbox" value=""/> <label class="acs-hide" for="17"></label> <b>1425MHz</b>
+<input class="moca20" id="tf_19" type="checkbox" value=""/> <label class="acs-hide" for="19"></label> <b>1475MHz</b>
+<input class="moca20" id="tf_21" type="checkbox" value=""/> <label class="acs-hide" for="21"></label> <b>1525MHz</b>
+<input class="moca20" id="tf_22" type="checkbox" value=""/> <label class="acs-hide" for="22"></label> <b>1550MHz</b>
+<input class="moca20" id="tf_23" type="checkbox" value=""/> <label class="acs-hide" for="23"></label> <b>1575MHz</b>
+</div>
+</div>
+<div class="form-row" id="div_nc_switch">
+<label id="mocamess6">Preferred Network Controller:</label>
+<input checked="checked" id="nc_enable" name="Network" type="radio" value=""/> <label class="acs-hide" for="nc_enable"></label><b id="enabledmess1">Enabled</b>
+<input id="nc_disable" name="Network" type="radio" value=""/> <label class="acs-hide" for="nc_disable"></label><b id="disabledmess1">Disabled</b>
+</div>
+<div class="form-row" id="privacy_switch">
+<label for="Privacy" id="mocpriv">MoCA Privacy:</label>
+<input checked="checked" id="privacy_enable" name="privacy_switch" type="radio" value=""/> <label class="acs-hide" for="privacy_enable"></label><b id="enabledmess1">Enabled</b>
+<input id="privacy_disable" name="privacy_switch" type="radio" value=""/> <label class="acs-hide" for="privacy_disable"></label><b id="disabledmess1">Disabled</b>
+</div>
+<div class="form-row add" id="net_password_top">
+<label for="net_password" id="mocamess9">Network Password:</label>
+<span id="password_field">
+<input class="text" id="net_password" name="net_password" size="23" type="password" value=""/>
+</span> <span class="moca_mess" id="mocamess11">12 Digits Min,17 Digits Max<span></span>
+</span></div>
+<div class="form-row" id="password_show_top">
+<label for="password_show" id="mocamess10">Show Network Password:</label>
+<span class="checkbox moca_margin"><input id="password_show" name="password_show" type="checkbox"/> </span>
+</div>
+<div class="form-row odd">
+<label for="network_controller_mac" id="mocamess12">Network Controller MAC:</label>
+<span class="readonlyValue" id="network_controller_mac">REDACTED</span>
+</div>
+<div class="form-btn">
+<input class="btn" id="submit_moca" type="submit" value="Save"/>
+</div>
+</div> </fieldset>
+</form>
+</div></body></html>

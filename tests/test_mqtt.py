@@ -391,3 +391,37 @@ def test_channels_that_disappear_are_removed(tmp_path, stats_html):
     removed = [t for t, p, _, r in fake.pubs if p == "" and "/config" in t and r]
     assert f"homeassistant/sensor/helix_modem/helix_modem_ds{gone}_snr/config" in removed
     assert f"homeassistant/sensor/helix_modem/helix_modem_ds{gone}_power/config" in removed
+
+
+def test_new_default_entities_and_groups(tmp_path):
+    from conftest import make_cfg
+
+    from rdkb_modem_exporter.mqtt import MqttPublisher
+
+    def uids(**env):
+        pub = MqttPublisher(make_cfg(tmp_path, MQTT_HOST="b", **env))
+        return {
+            p["unique_id"]: p
+            for _, p in pub.discovery_messages()
+            if p is not None and "unique_id" in p
+        }
+
+    base = uids()
+    for u in ("internet", "registered", "last_restart", "last_event"):
+        assert any(k.endswith("_" + u) for k in base), u
+    assert not any(k.endswith("_dhcp_lease") for k in base)
+    assert any(k.endswith("_dhcp_lease") for k in uids(MQTT_ENTITIES="system,events"))
+    diag = [p for k, p in base.items() if k.endswith(("_uptime_seconds", "_ds_channels"))]
+    assert diag and all(p["entity_category"] == "diagnostic" for p in diag)
+    legacy = [p for k, p in base.items() if k.endswith("_ds_snr_min")][0]
+    assert "entity_category" not in legacy
+
+
+def test_unknown_entity_group_rejected(tmp_path):
+    import pytest
+    from conftest import make_cfg
+
+    from rdkb_modem_exporter.config import ConfigError
+
+    with pytest.raises(ConfigError):
+        make_cfg(tmp_path, MQTT_HOST="b", MQTT_ENTITIES="nope")

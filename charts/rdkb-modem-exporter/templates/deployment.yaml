@@ -58,6 +58,11 @@ spec:
             - {name: MODEM_LOGIN_MIN_INTERVAL, value: {{ .Values.modem.loginMinInterval | quote }}}
             - {name: MODEM_BACKOFF_MAX, value: {{ .Values.modem.backoffMax | quote }}}
             - {name: MODEM_BREAKER_THRESHOLD, value: {{ .Values.modem.breakerThreshold | quote }}}
+            - {name: EXTENDED_STATS, value: {{ .Values.extended.enabled | quote }}}
+            - {name: EXTENDED_INTERVAL, value: {{ .Values.extended.interval | quote }}}
+            {{- with .Values.extended.pages }}
+            - {name: EXTENDED_PAGES, value: {{ . | quote }}}
+            {{- end }}
             - {name: POLL_INTERVAL, value: {{ .Values.pollInterval | quote }}}
             - {name: POLL_JITTER, value: {{ .Values.pollJitter | quote }}}
             {{- if .Values.staleAfter }}
@@ -78,6 +83,9 @@ spec:
             - {name: MQTT_DISCOVERY_PREFIX, value: {{ .Values.mqtt.discoveryPrefix | quote }}}
             - {name: DEVICE_NAME, value: {{ .Values.mqtt.deviceName | quote }}}
             - {name: MQTT_PER_CHANNEL, value: {{ .Values.mqtt.perChannel | quote }}}
+            {{- with .Values.mqtt.entities }}
+            - {name: MQTT_ENTITIES, value: {{ . | quote }}}
+            {{- end }}
             {{- with .Values.mqtt.deviceLabel }}
             - {name: MQTT_DEVICE_LABEL, value: {{ . | quote }}}
             {{- end }}
@@ -87,6 +95,17 @@ spec:
                 secretKeyRef:
                   name: {{ include "rdkb.secretName" . }}
                   key: {{ .Values.secretKeys.modemPassword }}
+            {{- if .Values.web.auth.enabled }}
+            - {name: WEB_USERNAME, value: {{ required "web.auth.username is required when web.auth.enabled" .Values.web.auth.username | quote }}}
+            - name: WEB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "rdkb.secretName" . }}
+                  key: {{ .Values.secretKeys.webPassword }}
+            {{- if .Values.web.auth.metrics }}
+            - {name: WEB_AUTH_METRICS, value: "true"}
+            {{- end }}
+            {{- end }}
             {{- if .Values.mqtt.enabled }}
             {{- if .Values.mqtt.username }}
             # a user name is not a secret: a plain value works with existingSecret too

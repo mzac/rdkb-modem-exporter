@@ -15,17 +15,38 @@ never publish a raw file. `.gitignore` ignores `page*.html`, `capture*.html` and
 
 ## What the sanitizer does
 
-It is an allow-list, not a block-list:
+Since 2.1.0 it is **default-deny for every text node**, not only for form values:
 
-* Every `span.value` in the page is replaced by `REDACTED` unless it directly follows a
-  `span.readonlyLabel` sibling whose text is in `SAFE_LABELS` (`sanitize.py`: Internet, uptime,
-  DOCSIS init steps, vendor/model/firmware versions ...). Values without a label, a second value
-  after a label and values outside a form row are redacted.
-* Every `<input>` value (except button captions) and every `<textarea>` is emptied.
-* Script bodies, HTML comments and `on*`, `data-*`, `title` and `placeholder` attributes are removed.
+* Only the content area (`#content`) is kept. The header toolbar ("Hi <user>"), navigation,
+  footer and scripts are dropped. The bridge-mode banner is kept as one fixed sentence.
+* A `span.value` is kept only when its label is on the allowlist (`ALLOWED_VALUES` in
+  `sanitize.py`: Internet, uptime, DOCSIS init steps, versions, memory sizes, link states ...)
+  **and** the text fits that label's grammar (number + unit, duration, enum word ...). An
+  allowed label holding something unexpected is still blanked. Serial numbers, network names,
+  passwords, WPS PIN, every MAC and every address stay blocked.
+* Headings are kept only when they are known static headings; child spans of a heading (where
+  Wi-Fi pages put the network name) are always blanked.
+* Every other text node (tables, `p`, `b`, `font`, `li`, `a`, `option` ...) is kept only when it
+  is known static page text or a number/lock-word/modulation cell; anything else becomes
+  `REDACTED`. This is what removes host names in a router-mode device table.
+* Script bodies are removed; only the variables `isBridge`, `HTTP`, `HTTPS`, `HTTPPORT`,
+  `HTTPSPORT` come back as stubs, with a strict value grammar.
+* Every `<input>`/`<textarea>`/`<option>` value (except button captions), comments, `on*`,
+  `data-*`, `title`, `placeholder`, `alt` attributes and URL query strings are removed.
 * MAC addresses, public IPv4 and IPv6 addresses are replaced (private IPv4 stays).
-* It aborts and writes nothing if the configured modem or MQTT password still appears.
-* Channel tables are left as they are.
+* **Canary check:** before sanitizing, the private values of the raw page (values under blocked
+  labels, input values, heading spans, cells that will be blanked) and every configured password
+  are collected; if any of them is still in the output, the tool aborts and writes nothing.
+* The report lists every **kept** value (`kept: dram used memory = 1500 MB`). Read that list: if
+  a line is about you, do not post the file.
 
 Still **read the file before sharing**: a firmware can put a secret where nobody expected one.
 Add the file and a test in `tests/test_parser.py` that pins what the page should parse to.
+
+## Capturing every page (2.1)
+
+`rdkb-modem-exporter capture --all ./capture` logs in once, GETs the stats page and every page the
+exporter reads (`connection_status`, `hardware`, `lan`), runs each through the sanitizer and writes
+`./capture/*.html` plus `manifest.json` (what was kept, what the sanitizer refused). Files are
+owner-only. Read every file before attaching it to an issue; a page the sanitizer refuses is not
+written. New fixtures go under `tests/fixtures/real/<firmware>-<mode>/`.

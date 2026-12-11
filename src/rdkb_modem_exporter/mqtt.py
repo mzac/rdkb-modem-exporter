@@ -13,7 +13,7 @@ import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
 
-from rdkb_modem_exporter.config import Config
+from rdkb_modem_exporter.config import ENTITY_GROUPS, Config
 from rdkb_modem_exporter.models import ModemInfo, PollResult, Snapshot, summarize
 
 log = logging.getLogger(__name__)
@@ -55,11 +55,16 @@ def _static_sensors():
                 icon="mdi:check-circle", state_class="total_increasing"),
         # new in 2.0 (new unique_ids)
         _sensor("uptime_seconds", "Uptime", "uptime_seconds", device_class="duration",
-                unit_of_measurement="s", state_class="measurement"),
-        _sensor("ds_channels_locked", "DS Channels Locked", "ds_locked", state_class="measurement"),
-        _sensor("ds_channels", "DS Channels", "ds_total", state_class="measurement"),
-        _sensor("us_channels_locked", "US Channels Locked", "us_locked", state_class="measurement"),
-        _sensor("us_channels", "US Channels", "us_total", state_class="measurement"),
+                unit_of_measurement="s", state_class="measurement",
+                entity_category="diagnostic"),
+        _sensor("ds_channels_locked", "DS Channels Locked", "ds_locked", state_class="measurement",
+                entity_category="diagnostic"),
+        _sensor("ds_channels", "DS Channels", "ds_total", state_class="measurement",
+                entity_category="diagnostic"),
+        _sensor("us_channels_locked", "US Channels Locked", "us_locked", state_class="measurement",
+                entity_category="diagnostic"),
+        _sensor("us_channels", "US Channels", "us_total", state_class="measurement",
+                entity_category="diagnostic"),
         _sensor("ds_power_avg", "DS Power Avg", "ds_power_avg", **dbmv),
         _sensor("uncorrectable_1h", "Uncorrectable Codewords (1 h)", "uncorrectable_1h",
                 icon="mdi:alert-circle", state_class="measurement"),
@@ -67,6 +72,35 @@ def _static_sensors():
                 icon="mdi:check-circle", state_class="measurement"),
         _sensor("signal_quality", "Signal Quality", "worst_band", icon="mdi:signal"),
     ]  # fmt: skip
+
+
+def _new_defaults():
+    """2.1 default entities: new unique_ids only (state keys ``internet``, ``registered``...)."""
+    return [
+        _sensor("last_restart", "Last Restart", "last_restart", device_class="timestamp",
+                entity_category="diagnostic"),
+        _sensor("last_event", "Last Event", "last_event", icon="mdi:calendar-alert",
+                json_attributes_topic="state",
+                json_attributes_template="{{ value_json.last_event_attrs | tojson }}"),
+    ]  # fmt: skip
+
+
+def _group_sensors(group: str) -> list[dict]:
+    diag = {"entity_category": "diagnostic"}
+    if group == "registration":
+        return [_sensor("registration_steps", "Registration Steps Complete", "reg_complete",
+                        icon="mdi:check-network", state_class="measurement", **diag)]  # fmt: skip
+    if group == "system":
+        return [
+            _sensor("primary_channel", "Primary Downstream Channel", "primary_channel", **diag),
+            _sensor("bridge_mode", "Mode", "mode", icon="mdi:router-network", **diag),
+            _sensor("dhcp_lease", "WAN DHCP Lease Remaining", "dhcp_lease_remaining_s",
+                    device_class="duration", unit_of_measurement="s", **diag),
+        ]  # fmt: skip
+    if group == "events":
+        return [_sensor("events_24h", "Events (24 h)", "events_24h",
+                        state_class="measurement", **diag)]  # fmt: skip
+    return []  # lan, wan, wifi, moca, security, battery: need the extended pages
 
 
 LEGACY_COUNT = 13
@@ -127,7 +161,15 @@ class MqttPublisher:
             "state_topic": f"{d}/{spec['topic']}",
             "value_template": "{{ value_json." + spec["key"] + " }}",
         }
-        for k in ("unit_of_measurement", "device_class", "state_class", "icon"):
+        for k in (
+            "unit_of_measurement",
+            "device_class",
+            "state_class",
+            "icon",
+            "entity_category",
+            "json_attributes_topic",
+            "json_attributes_template",
+        ):
             if k in spec:
                 cfg[k] = spec[k]
         cfg["expire_after"] = 3 * self.cfg.poll_interval
@@ -187,12 +229,43 @@ class MqttPublisher:
         """All discovery messages as (topic, payload dict or None for 'remove')."""
         dev = self.device_info(identity)
         out = []
-        for spec in _static_sensors() + self.channel_specs(ds, us):
+        group_specs = {g: _group_sensors(g) for g in ENTITY_GROUPS}
+        enabled = [s for g in self.cfg.mqtt_entities for s in group_specs[g]]
+        for spec in _static_sensors() + _new_defaults() + enabled + self.channel_specs(ds, us):
             topic = self._sensor_topic(spec["uid"])
             if spec["uid"] == "wan_ip" and not self.cfg.expose_wan_ip:
                 out.append((topic, None))
             else:
                 out.append((topic, self._config_for(spec, dev)))
+        for g, specs in group_specs.items():  # groups left off: clear any retained config
+            if g not in self.cfg.mqtt_entities:
+                out += [(self._sensor_topic(s["uid"]), None) for s in specs]
+        for uid, name, tmpl, dc, cat in (
+            (
+                "internet",
+                "Internet",
+                "{{ 'ON' if value_json.internet else 'OFF' }}",
+                "connectivity",
+                None,
+            ),
+            (
+                "registered",
+                "Registered",
+                "{{ 'ON' if value_json.registered else 'OFF' }}",
+                None,
+                "diagnostic",
+            ),
+        ):
+            cfg = {
+                "name": name, "unique_id": f"{self.d}_{uid}", "state_topic": f"{self.d}/state",
+                "value_template": tmpl, "device": dev,
+                "availability_topic": f"{self.d}/availability",
+            }  # fmt: skip
+            if dc:
+                cfg["device_class"] = dc
+            if cat:
+                cfg["entity_category"] = cat
+            out.append((f"{self.prefix}/binary_sensor/{self.d}/{self.d}_{uid}/config", cfg))
         bin_topic = f"{self.prefix}/binary_sensor/{self.d}/{self.d}_modem_reachable/config"
         out.append(
             (
@@ -339,6 +412,22 @@ class MqttPublisher:
             "uncorrectable_1h": None,
             "correctable_1h": None,
             "worst_band": None,
+            "internet": info.internet_up,
+            "registered": None
+            if info.registration is None
+            else all(x.complete for x in info.registration),
+            "last_restart": iso(info.boot_ts),
+            "last_event": None,
+            "last_event_attrs": {},
+            "reg_complete": None
+            if info.registration is None
+            else sum(1 for x in info.registration if x.complete),
+            "primary_channel": info.primary_downstream,
+            "mode": None
+            if info.bridge_mode is None
+            else ("bridge" if info.bridge_mode else "router"),
+            "dhcp_lease_remaining_s": info.dhcp_lease_remaining_s,
+            "events_24h": None,
         }
         if self.extras is not None:
             try:

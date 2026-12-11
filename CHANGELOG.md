@@ -2,6 +2,110 @@
 
 All notable changes. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.1.0] - unreleased
+
+### Added
+* **Optional web UI login**: `WEB_USERNAME` + `WEB_PASSWORD` (or `WEB_PASSWORD_FILE`) turn on HTTP
+  Basic auth for the UI and `/api/*`. `/healthz` and `/readyz` stay open; `/metrics` is open unless
+  `WEB_AUTH_METRICS=true`. Constant-time comparison, failed attempts slowed per client, password
+  masked everywhere. Only one of the two variables set is a start-up error. Chart: `web.auth.*`
+  values, Secret key `WEB_PASSWORD`, scrape `basicAuth` wired for ServiceMonitor / VMServiceScrape.
+* **`rdkb-modem-exporter demo`**: the real UI on seeded synthetic data (10 days of history, no modem
+  contacted), and `scripts/screenshots.py` to regenerate the README screenshots.
+
+* **Signal path scene** on the Overview: one illustrated, live SVG instead of five text boxes. The
+  cable carries one strand per channel (colour = health, thick = OFDM/OFDMA, `P` = primary, dashed
+  red = not locked) with moving dots for the direction; the modem shows four lights and the seven
+  registration steps drawn from the data; the Ethernet ports show link and speed; the exporter fans
+  out to Prometheus, Home Assistant, History and the page itself. Faults are shown where they are
+  (lost lock, not registered, modem not answering, stale data). Tooltips on hover and keyboard focus,
+  click to drill down, a vertical layout on phones, no animation with `prefers-reduced-motion` or
+  while the tab is hidden. The Overview cards, gauges, spectrum and the tab bar follow the same look.
+* **Rear panel** card on the Overview: a stylised drawing (our own, not a picture of a device) of the
+  ports on the back, lit from the same data: Ethernet ports with link and speed, the cable connector
+  with a ring in the colour of the signal health. The XB7 (CGM4331COM / XB7-T) is drawn as the upright
+  tower it is, seen from behind: a pairing button (a passive drawing, never a control), two idle
+  telephone jacks, the 2 x 2 Ethernet block with port 4 marked multi-gigabit, then the cable connector
+  and the power jack; the layout is confirmed for this model. Every other model gets a generic
+  horizontal panel from the reported port count. The card sits beside the Network card (and stacks
+  below it on a phone).
+* Icons: path data of 31 Material Design Icons (Pictogrammers, Apache 2.0) in `static/icons.js`;
+  see `THIRD-PARTY-NOTICES.md`. Still no font, CDN or inline style: the CSP is unchanged.
+
+* **Diagnosis**: a "Diagnosis" card on the Overview and `GET /api/v1/diagnosis`. A table of 19 rules
+  (power high / low, low SNR on all channels or a subset such as LTE ingress at 600 to 700 MHz,
+  uncorrectables with good or poor levels, bursts, intermittent lock loss with a time-of-day pattern,
+  restarts and firmware changes, not registered, Internet down, partial channel loss, level jumps,
+  and exporter-side problems such as an unreachable modem) gives possible causes (most likely first),
+  what to check, the evidence numbers and an "If you call your ISP, tell them..." checklist with a
+  Copy button. Uses the same reference bands as the gauges. Not published to Home Assistant.
+  [docs/diagnosis.md](docs/diagnosis.md). Demo scenario `ingress`.
+* **Network card and addressing information**: the Overview has a "Network" card (IPv4 and IPv6
+  sections, gateway, DNS, DHCP state and lease countdowns, the bridge / router badge, copy buttons,
+  and in router mode the LAN gateway, mask and DHCP server), a full table on the System tab, a short
+  address line in the signal-path tooltips, and the Internet key figure shows the masked WAN address
+  with a "details" link. Parsed from pages already read: the stats page (WAN IPv4 / IPv6, gateways,
+  DNS v4 / v6, delegated prefix, link-local, DHCPv4 / DHCPv6 client and lease, and the cable-modem
+  and phone-adapter blocks only when they carry data) and the connection-status page (LAN side, WAN
+  summary). Every address is validated with `ipaddress`; blank or malformed is `null`.
+  API: `modem.network` in `/api/v1/current` (`modem.wan_ipv4` is kept).
+  **Privacy**: addresses are **masked by default** in the UI (`203.0.•••.••`); click or press Enter
+  on one to show it, or use the "Addresses hidden" switch (remembered in the browser) so a screenshot
+  is safe to share. `EXPOSE_WAN_IP=false` now means "show public addresses": the parser keeps none of
+  them and the API, UI and MQTT carry none. Addresses are never metric labels and there are no new
+  Home Assistant entities.
+* **Key figures first**: the summary cards (Internet, uptime, codewords, memory, lease, poller) moved
+  from the bottom of the Overview to a strip right under the status sentence: one row on desktop,
+  two columns on a phone.
+* **Home Assistant blueprints** (`blueprints/automation/rdkb_modem_exporter/`): Internet down (and
+  recovered), modem restarted, signal quality degraded or critical, burst of uncorrectable errors,
+  lost lock / not registered, daily or weekly summary; Import Blueprint buttons in the README and
+  [docs/home-assistant.md](docs/home-assistant.md), an example dashboard and plain automations in
+  `examples/home-assistant/`. CI runs yamllint on them and a test checks that every entity they or
+  the examples name exists in the default MQTT discovery.
+
+### Fixed
+* Spectrum: the y axis showed only its top label.
+
+### Added (data)
+* Fields read from the status page that is fetched anyway (no extra request): the seven registration
+  steps, primary downstream channel, DHCP lease remaining, bridge mode, a stabilised boot time.
+  New metrics `rdkb_modem_boot_timestamp_seconds`, `_reboots_total`, `_cm_registered`,
+  `_cm_init_step_complete{step}`, `_primary_downstream_channel`, `_dhcp_lease_remaining_seconds`,
+  `_bridge_mode`, `_events_total{kind,severity}`; alert `RdkbModemNotRegistered`.
+* Events have a severity, a source and an incident id (all events of one poll share it) and a human
+  `title`; new derived kinds: `registration_changed`, `primary_channel_changed`, `firmware_changed`,
+  `signal_band_changed` (must hold for 2 polls), `power_jump` (>= 3 dB between polls), `uncorrectable_burst`
+  (+ `_end` after 3 clean polls), `lease_renewed`, `bridge_mode_changed`. `GET /api/v1/events?range=<s>`.
+  The history database moves to schema 2 on first start (rows are kept; **a downgrade to 2.0.x moves
+  the file aside as `modem.db.corrupt-*` and starts a fresh history**).
+
+### Added (extended pages)
+* `EXTENDED_STATS` (default on): three more read-only pages (`connection_status`, `hardware`, `lan`)
+  are read from a queue, **at most one extra request per poll cycle** and never after a failed,
+  slow or login poll, with the circuit open or within 30 s of the next poll. They never log in and
+  never fail a poll; a 401/403/404 is `access_denied` and retried daily. Only allowlisted numbers
+  are read (memory, port link/speed, client count): no MACs, names, SSIDs or serials.
+  `EXTENDED_INTERVAL` (600 s), `EXTENDED_PAGES`. `current.extended` and `current.pages` in the API.
+  Not done in 2.1.0: a System tab and stored history of these values.
+
+### Changed
+* Web login hardening: after 5 wrong attempts an address is answered `429` + `Retry-After` at once
+  (also for the right password) until 60 s after its last failure; at most 16 requests sleep at once;
+  IPv6 clients are tracked by /64; the tracking table evicts the oldest entry instead of forgetting all.
+* **The uncorrectable-codeword ratio has a floor: it is `good` below 1e-6** (marginal from 1e-6, bad
+  from 1e-4). Before, a single uncorrectable codeword made the band `marginal`, so a healthy modem
+  showed a permanent yellow status. This changes what the Home Assistant "Signal Quality" sensor and
+  `worst_band` report on such modems (they now say `good`), and the UI header pill and node colours.
+* `/api/v1/thresholds` carries the numbers behind the bands (`bands`); the charts read them instead of
+  keeping a copy.
+
+### Fixed
+* UI: the history charts could overlap on wide screens (a wide uPlot legend stretched the grid
+  track). Each chart is now sized from its own container, x-axis ticks fit the range, and the
+  per-chart legends of the 18-channel charts are replaced by one shared channel picker and a hover
+  tooltip. A y-axis label no longer collides with long tick values.
+
 ## [2.0.0] - 2026-12-10
 
 Complete rewrite. The project is renamed from `helix_modem_stats` to **`rdkb-modem-exporter`**

@@ -68,7 +68,7 @@ def test_schema_and_autovacuum(store):
     assert con.execute("PRAGMA auto_vacuum").fetchone()[0] == 2
     names = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"meta", "poll", "ds_sample", "us_sample", "event"} <= names
-    assert con.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == "1"
+    assert con.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == "2"
 
 
 def test_deltas_and_sums(store):

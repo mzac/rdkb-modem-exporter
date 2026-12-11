@@ -9,7 +9,7 @@ description = "Prometheus exporter, web UI and Home Assistant (MQTT) bridge for 
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "THIRD-PARTY-NOTICES.md"]
 authors = [{ name = "mzac" }]
 dependencies = [
     "requests>=2.32",
@@ -43,6 +43,9 @@ select = ["E", "F", "W", "I", "B", "UP", "S"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S104", "S105", "S106", "S108", "S311", "E501"]
+"scripts/**" = ["E501"]
+"src/rdkb_modem_exporter/sanitize_static.py" = ["E501"]
+"src/rdkb_modem_exporter/diagnosis.py" = ["E501"]  # the rule texts are prose
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

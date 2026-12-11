@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from rdkb_modem_exporter import __version__
+from rdkb_modem_exporter import __version__, diagnosis
 from rdkb_modem_exporter import thresholds as th
+from rdkb_modem_exporter.events import title_of
 from rdkb_modem_exporter.models import Snapshot, summarize
 
 
@@ -114,12 +115,47 @@ def build_current(
             "model": info.model,
             "product_type": info.product_type,
             "firmware": info.firmware,
+            "boot_ts": info.boot_ts,
+            "bridge_mode": info.bridge_mode,
+            "primary_downstream": info.primary_downstream,
+            "dhcp_lease_remaining_s": info.dhcp_lease_remaining_s,
+            "registration": _registration(info),
         },
         "summary": summ,
         "downstream": ds,
         "upstream": us,
         "warnings": list(snap.warnings),
     }
+
+
+def _registration(info) -> dict | None:
+    if info.registration is None:
+        return None
+    steps = [
+        {"key": s.key, "label": s.label, "state": s.state, "complete": s.complete}
+        for s in info.registration
+    ]
+    done = sum(1 for s in steps if s["complete"])
+    return {"registered": done == len(steps), "complete": done, "total": len(steps), "steps": steps}
+
+
+def build_events(rows: list[dict]) -> list[dict]:
+    """Event rows as stored plus a human ``title`` (the raw kind and detail stay)."""
+    return [{**r, "title": title_of(r["kind"], r["detail"])} for r in rows]
+
+
+def build_diagnosis(cur: dict, view, events: list[dict] | None, now: float) -> dict:
+    """The /api/v1/diagnosis document: rules over the current readings, poller health, events."""
+    poller = {
+        "up": view.up,
+        "consecutive_failures": view.consecutive_failures,
+        "last_reason": view.last_reason,
+        "last_detail": view.last_detail,
+        "failing_since": _i(view.last_failure_since),
+        "last_success": _i(view.last_success),
+        "circuit_open": view.circuit_open,
+    }
+    return diagnosis.diagnose(cur, poller, events, now)
 
 
 class ApiError(Exception):
@@ -172,7 +208,12 @@ def build_status(cfg, view, db_info: dict | None, now: float) -> dict:
             "scrapes": view.scrapes,
             "logins": view.logins,
         },
-        "mqtt": {"enabled": cfg.mqtt_enabled, "connected": view.mqtt_connected},
+        "mqtt": {
+            "enabled": cfg.mqtt_enabled,
+            "connected": view.mqtt_connected,
+            "publish_errors": view.mqtt_publish_errors,
+        },
+        "outputs": {"metrics_last_scrape": _i(view.metrics_last_scrape)},
         "db": db_info,
     }
 
@@ -197,3 +238,11 @@ def parse_polls(query: dict, cfg, now: float) -> tuple[int, int]:
 
 def parse_limit(query: dict) -> int:
     return _one_int(query, "limit", 100, 1, 500)
+
+
+def parse_events(query: dict, now: float) -> tuple[int, int | None]:
+    limit = parse_limit(query)
+    if "range" not in query:
+        return limit, None
+    rng = _one_int(query, "range", 86400, 60, 400 * 86400)
+    return limit, int(now) - rng
