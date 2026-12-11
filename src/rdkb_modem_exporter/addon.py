@@ -54,6 +54,7 @@ OPTION_ENV = {
     "expose_wan_ip": ("EXPOSE_WAN_IP", "bool"),
     "retention_days": ("RETENTION_DAYS", "int"),
     "mqtt_entities": ("MQTT_ENTITIES", "list"),
+    "device_name": ("DEVICE_NAME", "str"),
     "device_label": ("MQTT_DEVICE_LABEL", "str"),
     "log_level": ("LOG_LEVEL", "str"),
     "mqtt_host": ("MQTT_HOST", "str"),
