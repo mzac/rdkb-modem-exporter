@@ -2,7 +2,7 @@
 
 All notable changes. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [2.2.0] - unreleased
+## [2.2.0] - 2026-12-11
 
 ### Added
 * **Home Assistant add-on** (repository [`mzac/ha-addons`](https://github.com/mzac/ha-addons), same
