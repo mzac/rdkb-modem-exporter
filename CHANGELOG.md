@@ -2,6 +2,43 @@
 
 All notable changes. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.2.1] - unreleased
+
+### Added
+* Home Assistant add-on: options `mqtt_tls`, `mqtt_tls_insecure` and `mqtt_discovery_prefix`
+  (mapped to `MQTT_TLS`, `MQTT_TLS_INSECURE`, `MQTT_DISCOVERY_PREFIX`), so EMQX and other brokers
+  that the Supervisor does not know can be set up completely from the Configuration tab.
+* Add-on documentation: "Using EMQX (or another broker)" (host name pattern, ports, credentials).
+
+### Fixed
+* **MQTT client id collision.** The client id was derived from `DEVICE_NAME` alone, so two copies
+  with the same device id (the add-on and a Kubernetes deployment, say) used the same id; the broker
+  (EMQX) took the session over and both were dropped and reconnected every second, republishing
+  discovery each time. The client id is now `rdkb-<device id>-<6 hex>` (at most 23 characters, the
+  MQTT 3.1.1 minimum every broker accepts): the suffix is random, stored in `DATA_DIR/mqtt_client_id`
+  (or derived from the host name without a data directory), stable across restarts. If a broker
+  still drops the connection right after connecting three times in a minute, one warning says another
+  client probably uses the same client id / device id (set a different `DEVICE_NAME`), and the
+  reconnect delay grows (2 s up to 120 s) instead of staying at 1 s. The old fixed id was
+  `<device id>_publisher`; nothing keyed on it (discovery, state topics and unique ids are unchanged).
+
+* **First values lost on a new Home Assistant device.** The (non-retained) state was published
+  milliseconds after the discovery config, before Home Assistant had created the entities and
+  subscribed, so they stayed empty until the next poll. The last state and channels are now sent
+  once more about 4 s after every discovery send (on a timer; the poll loop is not blocked), which
+  also covers Home Assistant's birth message (`<discovery prefix>/status` = `online`: discovery
+  again, then the state). State stays non-retained on purpose: a retained value would outlive the
+  exporter and show stale numbers, while the retained availability topic marks the entities
+  unavailable; Home Assistant's MQTT documentation asks for the state to be republished after a
+  config, not for it to be retained.
+
+### Changed
+* When the Supervisor has no MQTT service, the add-on log now shows its message next to the status
+  code and says what to do (set `mqtt_host`, `mqtt_username`, `mqtt_password`: only the Mosquitto
+  add-on registers a broker with the Supervisor; EMQX and external brokers do not).
+* Add-on option labels: `device_name` is "Device id (MQTT topics + entity ids)" and `device_label`
+  "Display name (cosmetic)", so the two are no longer confused. The option keys are unchanged.
+
 ## [2.2.0] - 2026-12-11
 
 ### Added

@@ -94,7 +94,10 @@ Exporter*, set the modem password and start it. What changes compared to plain D
 * **MQTT** needs no settings when the *Mosquitto broker* add-on (or any broker the Supervisor
   knows) is installed: host, port and credentials come from the Supervisor. Without a broker the
   exporter runs without Home Assistant entities and says so in the log; the options
-  `mqtt_host`, `mqtt_port`, `mqtt_username` and `mqtt_password` point it at an external broker.
+  `mqtt_host`, `mqtt_port`, `mqtt_username`, `mqtt_password`, `mqtt_tls`, `mqtt_tls_insecure` and
+  `mqtt_discovery_prefix` point it at any other broker. **EMQX does not register with the
+  Supervisor**: see "Using EMQX (or another broker)" in the add-on's
+  [DOCS.md](https://github.com/mzac/ha-addons/blob/main/rdkb-modem-exporter/DOCS.md).
 * **The web UI** is in the Home Assistant sidebar (ingress): Home Assistant does the login, so the
   UI's own Basic login is not used there. The ingress port only answers the Supervisor's proxy
   (`172.30.32.2`).
@@ -141,7 +144,7 @@ for the history.
 kubectl create namespace modem
 kubectl -n modem create secret generic modem-exporter \
   --from-literal=MODEM_PASSWORD='your-admin-password'
-helm install modem oci://ghcr.io/mzac/charts/rdkb-modem-exporter --version 2.2.0 \
+helm install modem oci://ghcr.io/mzac/charts/rdkb-modem-exporter --version 2.2.1 \
   -n modem --set existingSecret=modem-exporter
 ```
 
@@ -258,8 +261,8 @@ All settings are environment variables. Only `MODEM_PASSWORD` (or `MODEM_PASSWOR
 | `MQTT_USERNAME` / `MQTT_PASSWORD` | | |
 | `MQTT_TLS` / `MQTT_TLS_INSECURE` | `false` | |
 | `MQTT_DISCOVERY_PREFIX` | `homeassistant` | |
-| `DEVICE_NAME` | `helix_modem` | Only the MQTT topic prefix and unique-id stem (not a title); keep it so Home Assistant entities survive |
-| `MQTT_DEVICE_LABEL` | (from the modem) | Home Assistant device title; default = vendor + model read from the modem, e.g. `Technicolor CGM4331COM (XB7)` |
+| `DEVICE_NAME` | `helix_modem` | Device id: only the MQTT topic prefix and unique-id stem (not a title); change it only to run a second copy next to an existing one; keep it so Home Assistant entities survive. In the add-on: option `device_name` |
+| `MQTT_DEVICE_LABEL` | (from the modem) | Display name (cosmetic): the Home Assistant device title; add-on option `device_label`; default = vendor + model read from the modem, e.g. `Technicolor CGM4331COM (XB7)` |
 | `MQTT_ENTITIES` | empty | extra Home Assistant entity groups, comma list of `registration`, `system`, `events` (also accepted: `lan`, `wan`, `wifi`, `moca`, `security`, `battery`; they need the extended pages and publish nothing yet). The four new default entities (Internet, Registered, Last Restart, Last Event) are always on |
 | `MQTT_PER_CHANNEL` | `legacy` | `legacy` (first 4 downstream + all upstream), `all`, `none` |
 
@@ -420,7 +423,7 @@ firmware and ISP. Details: [docs/fixtures.md](docs/fixtures.md) and [CONTRIBUTIN
   API, MQTT and events only while `EXPOSE_WAN_IP=true` (and never a metric); the web UI also masks
   them until you click one.
 * The container runs as a non-root user with a read-only root filesystem. Images and charts carry
-  build provenance attestations: `gh attestation verify oci://ghcr.io/mzac/rdkb-modem-exporter:2.2.0 --owner mzac`.
+  build provenance attestations: `gh attestation verify oci://ghcr.io/mzac/rdkb-modem-exporter:2.2.1 --owner mzac`.
 
 Report vulnerabilities privately: [SECURITY.md](SECURITY.md).
 

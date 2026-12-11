@@ -61,7 +61,15 @@ OPTION_ENV = {
     "mqtt_port": ("MQTT_PORT", "int"),
     "mqtt_username": ("MQTT_USERNAME", "str"),
     "mqtt_password": ("MQTT_PASSWORD", "str"),
+    "mqtt_tls": ("MQTT_TLS", "bool"),
+    "mqtt_tls_insecure": ("MQTT_TLS_INSECURE", "bool"),
+    "mqtt_discovery_prefix": ("MQTT_DISCOVERY_PREFIX", "str"),
 }
+
+NO_BROKER_HINT = (
+    "no broker is registered with the Supervisor (the Mosquitto add-on registers one; EMQX and "
+    "external brokers do not): set mqtt_host, mqtt_username and mqtt_password in the add-on options"
+)
 
 
 def in_addon(environ: Mapping[str, str], options_path: str = OPTIONS_PATH) -> bool:
@@ -116,7 +124,12 @@ def supervisor_mqtt(environ: Mapping[str, str], timeout: float = 5.0) -> dict | 
         with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310
             body = json.loads(r.read(65536))
     except urllib.error.HTTPError as e:
-        _note(logging.INFO, "no MQTT service from the Supervisor (HTTP %d)", e.code)
+        _note(
+            logging.INFO,
+            "no MQTT service from the Supervisor (HTTP %d%s)",
+            e.code,
+            _error_message(e),
+        )
         return None
     except (OSError, ValueError) as e:
         _note(logging.WARNING, "could not ask the Supervisor for MQTT: %s", type(e).__name__)
@@ -126,6 +139,18 @@ def supervisor_mqtt(environ: Mapping[str, str], timeout: float = 5.0) -> dict | 
         _note(logging.INFO, "the Supervisor offers no MQTT service")
         return None
     return data
+
+
+def _error_message(e: urllib.error.HTTPError) -> str:
+    """`: <message>` from the Supervisor's error body, short and printable; never anything else."""
+    try:
+        msg = json.loads(e.read(4096)).get("message")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    if not isinstance(msg, str):
+        return ""
+    msg = "".join(ch for ch in msg if ch.isprintable()).strip()[:120]
+    return f": {msg}" if msg else ""
 
 
 def mqtt_to_env(svc: Mapping[str, object]) -> dict[str, str]:
@@ -168,7 +193,8 @@ def prepare(
         else:
             _note(
                 logging.WARNING,
-                "no MQTT broker found: running without Home Assistant MQTT entities",
+                "no MQTT broker found, running without Home Assistant MQTT entities: %s",
+                NO_BROKER_HINT,
             )
     env.pop("SUPERVISOR_TOKEN", None)  # nothing after start-up needs it
     return env, True

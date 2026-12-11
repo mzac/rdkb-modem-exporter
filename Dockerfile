@@ -18,7 +18,7 @@ LABEL org.opencontainers.image.title="rdkb-modem-exporter" \
       org.opencontainers.image.source="https://github.com/mzac/rdkb-modem-exporter" \
       org.opencontainers.image.licenses="MIT" \
       io.hass.type="addon" \
-      io.hass.version="2.2.0"
+      io.hass.version="2.2.1"
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PATH=/venv/bin:$PATH DATA_DIR=/data
 RUN groupadd -g 10001 rdkb && useradd -u 10001 -g 10001 -M -d /nonexistent -s /usr/sbin/nologin rdkb \
  && mkdir /data && chown 10001:10001 /data

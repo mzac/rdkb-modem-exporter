@@ -7,9 +7,15 @@ ones the 1.x publisher used. Additions are new unique_ids only.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
+import os
+import re
+import secrets
+import socket
 import threading
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 
@@ -103,6 +109,45 @@ def _group_sensors(group: str) -> list[dict]:
     return []  # lan, wan, wifi, moca, security, battery: need the extended pages
 
 
+# A session shorter than this right after connecting counts as a possible client-id takeover.
+SHORT_SESSION_S = 10.0
+TAKEOVER_WINDOW_S = 60.0
+TAKEOVER_COUNT = 3
+MAX_RECONNECT_DELAY_S = 120
+CLIENT_ID_MAX = 23  # MQTT 3.1.1: every broker must accept 1-23 characters [0-9a-zA-Z]
+
+
+def client_id(device_name: str, data_dir: str | None) -> str:
+    """``rdkb-<device id>-<6 hex>``, at most 23 characters, unique per instance and stable across
+    restarts. The suffix is a random id kept in DATA_DIR/mqtt_client_id; without a writable data
+    directory it is derived from the host name (a pod name or container id is stable for its life).
+    Two copies publishing the same device id used to share one client id, and a broker answers that
+    with a session takeover: both were kicked off every second."""
+    suffix = None
+    if data_dir:
+        path = os.path.join(data_dir, "mqtt_client_id")
+        try:
+            with open(path, encoding="ascii") as fh:
+                got = fh.read().strip()
+            if re.fullmatch(r"[0-9a-f]{6}", got):
+                suffix = got
+        except OSError:
+            pass
+        if suffix is None:
+            new = secrets.token_hex(3)
+            try:
+                with open(path, "w", encoding="ascii") as fh:
+                    fh.write(new + "\n")
+                suffix = new
+            except OSError:
+                suffix = None
+    if suffix is None:
+        suffix = hashlib.sha256(socket.gethostname().encode()).hexdigest()[:6]
+    stem = re.sub(r"[^0-9A-Za-z_-]", "", device_name)
+    room = CLIENT_ID_MAX - len("rdkb--") - len(suffix)
+    return f"rdkb-{stem[:room]}-{suffix}"
+
+
 LEGACY_COUNT = 13
 DEFAULT_DEVICE_TITLE = "Cable Modem"
 
@@ -131,6 +176,17 @@ class MqttPublisher:
         self._announced: set[str] = set()  # per-channel config topics sent by this process
         self._cleared = False
         self._last_success: str | None = None
+        self._clock: Callable[[], float] = time.monotonic
+        self._connected_at: float | None = None
+        self._short_sessions: list[float] = []
+        self._min_delay = 1
+        self.takeover_warned = False
+        # State is not retained, so the values published right after a (new) discovery config are
+        # lost while Home Assistant is still creating the entity: send the last ones once more.
+        self.republish_delay = 4.0
+        self._timer_factory: Callable = threading.Timer
+        self._timer = None
+        self._last_state: tuple[str, str] | None = None  # (state json, channels json)
 
     # -- discovery ---------------------------------------------------------------------
     def device_info(self, identity: tuple | None = None) -> dict:
@@ -300,6 +356,26 @@ class MqttPublisher:
         self._announced = channel_topics
         self._discovered = (self._channels, self._identity)
         log.info("published Home Assistant discovery")
+        self._schedule_republish()
+
+    def _schedule_republish(self) -> None:
+        """Once, a few seconds after a discovery send, on a timer (never blocks the poll loop)."""
+        if self._timer is not None:
+            self._timer.cancel()
+        t = self._timer_factory(self.republish_delay, self._republish_state)
+        t.daemon = True
+        self._timer = t
+        t.start()
+
+    def _republish_state(self) -> None:
+        with self._lock:
+            self._timer = None
+            if self._last_state is None or not self.connected:
+                return
+            state, channels = self._last_state
+            self._pub(f"{self.d}/state", state, qos=0, retain=False)
+            self._pub(f"{self.d}/channels", channels, qos=0, retain=False)
+            log.debug("republished the state after discovery")
 
     # -- connection --------------------------------------------------------------------
     def start(self) -> None:
@@ -308,7 +384,7 @@ class MqttPublisher:
         factory = self._factory or (
             lambda cid: paho.Client(paho.CallbackAPIVersion.VERSION2, client_id=cid)
         )
-        c = factory(f"{self.d}_publisher")
+        c = factory(client_id(self.d, self.cfg.data_dir))
         self.client = c
         if self.cfg.mqtt_username:
             c.username_pw_set(self.cfg.mqtt_username, self.cfg.mqtt_password or None)
@@ -328,6 +404,8 @@ class MqttPublisher:
         c = self.client
         if c is None:
             return
+        if self._timer is not None:
+            self._timer.cancel()
         try:
             if self.connected:
                 self._pub(f"{self.d}/availability", "offline", qos=1, retain=True)
@@ -347,6 +425,7 @@ class MqttPublisher:
             return
         with self._lock:
             self.connected = True
+            self._connected_at = self._clock()
             log.info("connected to the MQTT broker")
             self._pub(f"{self.d}/availability", "online", qos=1, retain=True)
             client.subscribe(f"{self.prefix}/status", qos=1)
@@ -360,6 +439,40 @@ class MqttPublisher:
     def _on_disconnect(self, client, userdata, flags=None, reason_code=None, properties=None):
         self.connected = False
         log.warning("disconnected from the MQTT broker: %s", reason_code)
+        self._watch_session(client)
+
+    def _watch_session(self, client) -> None:
+        """Short sessions right after connecting, again and again = another client with the same
+        client id / device id (the broker takes the session over). Warn once and back off."""
+        now = self._clock()
+        started, self._connected_at = self._connected_at, None
+        if started is None:
+            return
+        if now - started >= SHORT_SESSION_S:
+            self._short_sessions.clear()
+            if self._min_delay != 1:
+                self._min_delay = 1
+                self._set_delay(client)
+            return
+        self._short_sessions = [t for t in self._short_sessions if now - t <= TAKEOVER_WINDOW_S]
+        self._short_sessions.append(now)
+        self._min_delay = min(self._min_delay * 2, MAX_RECONNECT_DELAY_S)
+        self._set_delay(client)
+        if len(self._short_sessions) >= TAKEOVER_COUNT and not self.takeover_warned:
+            self.takeover_warned = True
+            log.warning(
+                "the MQTT broker keeps dropping this connection right after it connects: "
+                "another client is probably using the same MQTT client id or device id "
+                "(another copy of the exporter?). Set a different device_name on one of them. "
+                "Reconnecting more slowly (every %d s) meanwhile",
+                self._min_delay,
+            )
+
+    def _set_delay(self, client) -> None:
+        try:
+            client.reconnect_delay_set(self._min_delay, MAX_RECONNECT_DELAY_S)
+        except Exception:  # noqa: BLE001
+            log.debug("mqtt reconnect delay not set", exc_info=True)
 
     def _on_message(self, client, userdata, msg):
         try:
@@ -470,7 +583,8 @@ class MqttPublisher:
             self._identity = _identity(snap.info)
             if self.connected and self._discovered != (channels, self._identity):
                 self._send_discovery()
-            self._pub(f"{self.d}/state", json.dumps(self.state_payload(snap)), qos=0, retain=False)
-            self._pub(
-                f"{self.d}/channels", json.dumps(self.channels_payload(snap)), qos=0, retain=False
-            )
+            state = json.dumps(self.state_payload(snap))
+            chans = json.dumps(self.channels_payload(snap))
+            self._last_state = (state, chans)
+            self._pub(f"{self.d}/state", state, qos=0, retain=False)
+            self._pub(f"{self.d}/channels", chans, qos=0, retain=False)
