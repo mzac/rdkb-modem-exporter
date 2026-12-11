@@ -13,3 +13,13 @@
 
 Files are taken unmodified from `package/dist/` of the tarball. To update, download the new
 tarball, replace the files and update this table.
+
+# Vendored: Material Design Icons (path data only)
+
+- Project: https://pictogrammers.com/library/mdi/ (Pictogrammers; icons under the Apache License 2.0,
+  see `LICENSE.mdi`)
+- Version: npm package `@mdi/svg` **7.4.47**
+- What is copied: the `d` attribute of 24 icons, unmodified, in `../icons.js` (no font, no SVG
+  files, nothing loaded from a network). No brand icons.
+
+To add an icon: copy the path of `svg/<name>.svg` from the same package version into `icons.js`.

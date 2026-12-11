@@ -6,7 +6,9 @@
 Fails (exit 1) when, at 1380/1440 px desktop and 390 px phone, in light and dark:
   * two chart cards overlap, or a chart canvas / legend sticks out of its card,
   * the page scrolls sideways, a chart is blank,
-  * the console shows an error/warning, a CSP violation or a page error, or a request fails.
+  * the console shows an error/warning, a CSP violation or a page error, or a request fails,
+  * the signal-path scene of the Overview has overlapping or clipped parts, does not animate, keeps
+    animating while hidden or with reduced motion, or does not draw in a demo scenario.
 Needs `pip install playwright && playwright install chromium`. Not part of the unit tests.
 """
 
@@ -140,6 +142,134 @@ JS_OV_OVERLAP = """() => {
 }"""
 
 
+# the signal-path scene: every part inside the drawing, no tile or label on top of another
+JS_SCENE = """() => {
+  const out = [], s = document.querySelector('#flow svg.sp');
+  if (!s) return ['no signal-path scene'];
+  const R = s.getBoundingClientRect(), r = (e) => e.getBoundingClientRect();
+  const hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+  const tiles = [...s.querySelectorAll('.tile')].map((t) => [t.dataset.k, r(t.querySelector('.t-bg')), t]);
+  if (tiles.length !== 8) out.push('scene: ' + tiles.length + ' tiles instead of 4 stations + 4 outputs');
+  for (let i = 0; i < tiles.length; i++) {
+    for (let j = i + 1; j < tiles.length; j++) if (hit(tiles[i][1], tiles[j][1])) out.push('scene: tiles overlap: ' + tiles[i][0] + ' / ' + tiles[j][0]);
+    for (const t of tiles[i][2].querySelectorAll('text')) { const b = r(t);
+      if (b.width && (b.left < tiles[i][1].left - 1 || b.right > tiles[i][1].right + 1)) out.push('scene: text sticks out of ' + tiles[i][0] + ': ' + t.textContent); }
+  }
+  const labels = [...s.querySelectorAll('.bl, .pl-t, .mode')].map((g) => [g.dataset.k, r(g)]);
+  for (let i = 0; i < labels.length; i++) {
+    for (const t of tiles) if (hit(labels[i][1], t[1])) out.push('scene: label ' + labels[i][0] + ' overlaps tile ' + t[0]);
+    for (let j = i + 1; j < labels.length; j++) if (hit(labels[i][1], labels[j][1])) out.push('scene: labels overlap: ' + labels[i][0] + ' / ' + labels[j][0]);
+  }
+  for (const t of s.querySelectorAll('text')) { const b = r(t);
+    if (b.width && (b.left < R.left - 1 || b.right > R.right + 1 || b.bottom > R.bottom + 1)) out.push('scene: text outside the drawing: ' + t.textContent); }
+  if (s.querySelectorAll('.coax .lane').length < 8) out.push('scene: fewer than 8 strands in the cable');
+  if (s.querySelectorAll('.led').length < 11) out.push('scene: the modem lights are missing');
+  if (s.querySelectorAll('.jack').length < 1) out.push('scene: no Ethernet jacks');
+  for (const h of s.querySelectorAll('.sp-hot[tabindex]')) if (!h.getAttribute('aria-label')) out.push('scene: a focusable part has no label');
+  return out.slice(0, 8);
+}"""
+JS_REAR = """() => {
+  const out = [], s = document.querySelector('#rear svg.rear');
+  if (!s) return ['no rear panel'];
+  const R = s.getBoundingClientRect(), r = (e) => e.getBoundingClientRect();
+  const pads = [...s.querySelectorAll('.port')].map((g) => [g.dataset.k, r(g.querySelector('.pad'))]);
+  if (!s.querySelector('.port.eth')) out.push('rear panel: no Ethernet port');
+  if (s.querySelectorAll('.port.coaxp').length !== 1) out.push('rear panel: no cable connector');
+  for (let i = 0; i < pads.length; i++) for (let j = i + 1; j < pads.length; j++) { const a = pads[i][1], b = pads[j][1];
+    if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) out.push('rear panel: ports overlap: ' + pads[i][0] + ' / ' + pads[j][0]); }
+  for (const t of s.querySelectorAll('text')) { const b = r(t);
+    if (b.width && (b.left < R.left - 1 || b.right > R.right + 1)) out.push('rear panel: text outside: ' + t.textContent); }
+  const box = r(document.getElementById('rear'));
+  if (R.right > box.right + 1) out.push('rear panel: wider than its card');
+  if (!document.getElementById('rearnote').textContent) out.push('rear panel: no note under it');
+  return out.slice(0, 6);
+}"""
+JS_ANIM = """() => [...document.querySelectorAll('#flow .pulse')].map((e) => getComputedStyle(e)).map((c) => [c.animationName, c.animationPlayState])"""
+JS_HIDE = """(h) => { Object.defineProperty(document, 'hidden', { value: h, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }"""
+
+
+def scene_checks(page, seen: list[str], scenario: str = "ok") -> None:
+    page.wait_for_selector("#flow svg.sp", timeout=15000)
+    seen.extend(page.evaluate(JS_SCENE))
+    seen.extend(page.evaluate(JS_REAR))
+    if scenario == "unknown" and "Generic drawing" not in page.inner_text("#rearnote"):
+        seen.append("rear panel: an unknown model does not get the generic layout")
+    anim = page.evaluate(JS_ANIM)
+    cls = page.get_attribute("#flow svg.sp", "class")
+    if scenario in ("outage", "first-poll"):
+        if any(a[0] != "none" for a in anim if a) and page.locator("#flow .coax .pulse").count():
+            seen.append("scene: the cable still animates without current data")
+        want = "old" if scenario == "outage" else "first"
+        if want not in cls.split():
+            seen.append(f"scene: class '{want}' missing in the {scenario} scenario")
+    elif not anim or any(a[0] == "none" or a[1] != "running" for a in anim):
+        seen.append("scene: the signal pulses are not animated")
+    expect = {
+        "outage": "#flow .lk.poll.bad",
+        "degraded": "#flow .coax .lane.marginal",
+        "ok": "#flow .coax .lane.gr",
+    }.get(scenario)
+    if expect and not page.locator(expect).count():
+        seen.append(f"scene: {expect} missing in the {scenario} scenario")
+    text = page.text_content("#flow svg.sp") if scenario in ("router", "unknown") else ""
+    if scenario == "router" and "ROUTER MODE" not in text:
+        seen.append("scene: no ROUTER MODE badge")
+    if scenario == "unknown" and "model not reported" not in text:
+        seen.append("scene: unknown model not said")
+    if scenario != "ok":
+        return
+    # no animation work while the tab is hidden, none at all with reduced motion
+    page.evaluate(JS_HIDE, True)
+    if any(a[1] != "paused" for a in page.evaluate(JS_ANIM)):
+        seen.append("scene: animation keeps running while the tab is hidden")
+    page.evaluate(JS_HIDE, False)
+    page.emulate_media(reduced_motion="reduce")
+    if any(a[0] != "none" for a in page.evaluate(JS_ANIM)):
+        seen.append("scene: animation runs with prefers-reduced-motion")
+    page.emulate_media(reduced_motion="no-preference")
+    # keyboard: a station takes focus, shows its numbers, Enter drills down
+    page.focus("#flow .sp-hot[data-k=modem]")
+    if page.evaluate("document.querySelector('#flow .sp-tip').hidden"):
+        seen.append("scene: no tooltip on keyboard focus")
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(200)
+    if page.evaluate("location.hash") != "#system":
+        seen.append("scene: Enter on the modem did not open System")
+    page.evaluate("location.hash = '#overview'")
+    page.wait_for_timeout(200)
+    page.focus("#rear .port.eth")
+    if page.evaluate("document.querySelector('#rear .sp-tip').hidden"):
+        seen.append("rear panel: no tooltip on keyboard focus")
+    page.evaluate("document.activeElement.blur()")
+
+
+def scenario_checks(url: str, scenario: str) -> list[str]:
+    """The Overview of one demo scenario at desktop and phone width: the scene must draw cleanly."""
+    problems: list[str] = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        for width, scheme in ((1380, "dark"), (390, "light")):
+            page = browser.new_page(viewport={"width": width, "height": 900}, color_scheme=scheme)
+            seen: list[str] = []
+            page.on(
+                "console",
+                lambda m, s=seen: m.type in ("error", "warning") and s.append("console: " + m.text),
+            )
+            page.on("pageerror", lambda e, s=seen: s.append(f"page error: {e}"))
+            page.add_init_script(
+                "document.addEventListener('securitypolicyviolation', e => console.error('CSP ' + e.violatedDirective))"
+            )
+            page.goto(url, wait_until="networkidle")
+            page.wait_for_timeout(400)
+            scene_checks(page, seen, scenario)
+            if page.evaluate(JS_SIDEWAYS):
+                seen.append("page scrolls sideways")
+            problems += [f"{scenario} {width}px {scheme}: {x}" for x in seen]
+            page.close()
+        browser.close()
+    return problems
+
+
 def overview_checks(page, seen: list[str]) -> None:
     page.evaluate("location.hash = '#overview'")
     page.wait_for_selector("#gauges .gauge", timeout=15000)
@@ -150,8 +280,7 @@ def overview_checks(page, seen: list[str]) -> None:
     if page.locator("#spectrum .bar").count() < 10:
         seen.append("Overview: spectrum has fewer than 10 bars")
     seen.extend("Overview: " + x for x in page.evaluate(JS_OV_OVERLAP))
-    if page.locator("#flow .node").count() != 5:
-        seen.append("Overview: the flow diagram does not show 5 hops")
+    scene_checks(page, seen)
     if page.locator("#timeline svg").count() != 1:
         seen.append("Overview: no timeline")
     if page.evaluate(JS_SIDEWAYS):
@@ -268,26 +397,43 @@ def check(url: str) -> list[str]:
     return problems
 
 
+def start_demo(port: int, scenario: str = "ok") -> tuple[subprocess.Popen, str]:
+    proc = subprocess.Popen(  # noqa: S603
+        [
+            sys.executable, "-m", "rdkb_modem_exporter", "demo", "--port", str(port),
+            "--days", "10" if scenario == "ok" else "2", "--scenario", scenario,
+        ]
+    )  # fmt: skip
+    url = f"http://127.0.0.1:{port}/"
+    for _ in range(120):
+        try:
+            urllib.request.urlopen(url + "healthz", timeout=1)  # noqa: S310
+            break
+        except OSError:
+            time.sleep(0.5)
+    return proc, url
+
+
 def main() -> int:
     url = sys.argv[1] if len(sys.argv) > 1 else None
     proc = None
-    if url is None:
-        port = "18080"
-        proc = subprocess.Popen(  # noqa: S603
-            [sys.executable, "-m", "rdkb_modem_exporter", "demo", "--port", port, "--days", "10"]
-        )
-        url = f"http://127.0.0.1:{port}/"
-        for _ in range(120):
-            try:
-                urllib.request.urlopen(url + "healthz", timeout=1)  # noqa: S310
-                break
-            except OSError:
-                time.sleep(0.5)
+    own = url is None
+    if own:
+        proc, url = start_demo(18080)
     try:
         problems = check(url)
     finally:
         if proc:
             proc.terminate()
+    print(f"ui_check: main pass done, {len(problems)} problem(s)", flush=True)
+    if own:  # every other demo scenario: the signal-path scene must hold up in each
+        for i, scenario in enumerate(("degraded", "outage", "first-poll", "router", "unknown")):
+            proc, url = start_demo(18081 + i, scenario)
+            try:
+                time.sleep(2)  # the first live reading (or failed poll) of the scenario
+                problems += scenario_checks(url, scenario)
+            finally:
+                proc.terminate()
     for p in problems:
         print("FAIL", p)
     print("ui_check:", "FAILED" if problems else "ok")

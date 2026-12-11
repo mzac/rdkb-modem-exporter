@@ -9,7 +9,7 @@ description = "Prometheus exporter, web UI and Home Assistant (MQTT) bridge for 
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "THIRD-PARTY-NOTICES.md"]
 authors = [{ name = "mzac" }]
 dependencies = [
     "requests>=2.32",

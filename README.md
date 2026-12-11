@@ -320,11 +320,19 @@ Generated from synthetic demo data (`rdkb-modem-exporter demo`), not a real mode
 `python scripts/screenshots.py` redraws them. Try the other states with
 `rdkb-modem-exporter demo --scenario degraded|outage|first-poll|router|unknown`.
 
+![Overview: the signal path from the provider through the modem to your network, and from the exporter to its outputs](docs/images/overview-dark.png)
+
+The Overview draws the whole path as one live picture: one strand per channel in the cable (colour
+= health, thick = OFDM, moving dots = direction), the modem with lights taken from the data, the
+Ethernet ports, and where the readings go. A fault shows where it is: a red dashed strand is a
+channel that lost lock, a red link under the modem means the exporter cannot read it.
+
 | | |
 |---|---|
-| ![Overview, light](docs/images/overview-light.png) | ![Overview, dark](docs/images/overview-dark.png) |
+| ![Overview, light](docs/images/overview-light.png) | ![Modem not answering](docs/images/overview-outage.png) |
+| ![Rear panel: the ports on the back, lit from the data](docs/images/rear-panel.png) | ![Phone](docs/images/phone.png) |
 | ![Channels](docs/images/channels.png) | ![History](docs/images/history.png) |
-| ![Phone](docs/images/phone.png) | ![Events](docs/images/events.png) |
+| ![Events](docs/images/events.png) | ![Signal levels](docs/images/signal-levels.png) |
 
 ## Security
 
@@ -355,5 +363,6 @@ scripts/check-sync.sh   # versions and the copied dashboards/rules agree
 
 More in [CONTRIBUTING.md](CONTRIBUTING.md); releases: [RELEASING.md](RELEASING.md).
 
-License: MIT, see [LICENSE](LICENSE). Bundled uPlot is MIT (`static/vendor/LICENSE.uPlot`).
+License: MIT, see [LICENSE](LICENSE). Bundled: uPlot (MIT) and the path data of a few Material Design
+Icons by Pictogrammers (Apache 2.0); see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 Changes: [CHANGELOG.md](CHANGELOG.md).

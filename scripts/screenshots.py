@@ -24,17 +24,20 @@ from playwright.sync_api import sync_playwright
 MAX_KB = 300
 
 
-def start_demo(port: int) -> subprocess.Popen:
+def start_demo(port: int, scenario: str = "ok") -> subprocess.Popen:
     proc = subprocess.Popen(  # noqa: S603
         [
-            sys.executable, "-m", "rdkb_modem_exporter", "demo",
-            "--port", str(port), "--days", "10", "--seed", "7", "--interval", "3600",
+            sys.executable, "-m", "rdkb_modem_exporter", "demo", "--scenario", scenario,
+            "--port", str(port), "--days", "10", "--seed", "7", "--interval", "120",
         ]
     )  # fmt: skip
     url = f"http://127.0.0.1:{port}/healthz"
     for _ in range(240):
         try:
             urllib.request.urlopen(url, timeout=1)  # noqa: S310
+            # one read of /metrics, as a Prometheus would do: the "scraped" output lights up
+            urllib.request.urlopen(url.replace("healthz", "metrics"), timeout=5)  # noqa: S310
+            time.sleep(2)  # the first live reading of the scenario
             return proc
         except OSError:
             time.sleep(0.5)
@@ -71,13 +74,53 @@ def clip(page, first: str, last: str, path: Path) -> None:
     page.screenshot(path=str(path), clip=box, full_page=True)
 
 
+def scenario_shots(out: Path, port: int, scenario: str) -> list[Path]:
+    """The Overview of one demo scenario (dark and light desktop, phone): for review, not for the README."""
+    proc = start_demo(port, scenario)
+    written: list[Path] = []
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            for name, width, scheme, scale in (
+                ("dark", 1380, "dark", 1), ("light", 1380, "light", 1), ("phone", 390, "dark", 2),
+            ):  # fmt: skip
+                ctx = browser.new_context(
+                    viewport={"width": width, "height": 900},
+                    color_scheme=scheme,
+                    device_scale_factor=scale,
+                )
+                page = ctx.new_page()
+                page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+                page.wait_for_selector("#flow svg.sp")
+                page.wait_for_timeout(500)
+                f = out / f"scenario-{scenario}-{name}.png"
+                page.screenshot(path=str(f), full_page=True)
+                written.append(f)
+                ctx.close()
+            browser.close()
+    finally:
+        proc.terminate()
+    return written
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", default="docs/images")
     ap.add_argument("--port", type=int, default=18090)
+    ap.add_argument(
+        "--scenario",
+        action="append",
+        help="only shoot the Overview of this demo scenario (repeatable); files scenario-<name>-*.png",
+    )
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    if args.scenario:
+        for i, sc in enumerate(args.scenario):
+            for f in scenario_shots(out, args.port + i, sc):
+                optimise(f)
+                print(f"{f}  {f.stat().st_size / 1024:.0f} KB")
+        return 0
     proc = start_demo(args.port)
     base = f"http://127.0.0.1:{args.port}/"
     written: list[Path] = []
@@ -86,7 +129,7 @@ def main() -> int:
             browser = p.chromium.launch()
             for scheme in ("light", "dark"):
                 ctx = browser.new_context(
-                    viewport={"width": 1380, "height": 1180}, color_scheme=scheme
+                    viewport={"width": 1380, "height": 1300}, color_scheme=scheme
                 )
                 page = ctx.new_page()
                 page.goto(base, wait_until="networkidle")
@@ -96,12 +139,15 @@ def main() -> int:
                 page.screenshot(path=str(f))
                 written.append(f)
                 if scheme == "dark":
+                    f = out / "rear-panel.png"
+                    page.locator("#h-rear").locator("xpath=..").screenshot(path=str(f))
+                    written.append(f)
                     page.set_viewport_size({"width": 1280, "height": 640})
                     page.wait_for_timeout(400)
                     f = out / "social.png"
                     page.screenshot(path=str(f))
                     written.append(f)
-                    page.set_viewport_size({"width": 1380, "height": 1180})
+                    page.set_viewport_size({"width": 1380, "height": 1300})
                 if scheme == "light":
                     page.evaluate("location.hash = '#history'")
                     page.wait_for_selector(".chart canvas")
@@ -144,6 +190,21 @@ def main() -> int:
             page.wait_for_selector(".chart canvas")
             f = out / "phone-history.png"
             clip(page, "#ranges", "#charts", f)
+            written.append(f)
+            browser.close()
+    finally:
+        proc.terminate()
+    # the same scene with the modem not answering: where a fault shows
+    proc = start_demo(args.port + 1, "outage")
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(viewport={"width": 1380, "height": 900}, color_scheme="dark")
+            page.goto(f"http://127.0.0.1:{args.port + 1}/", wait_until="networkidle")
+            page.wait_for_selector("#flow svg.sp.old")
+            page.wait_for_timeout(400)
+            f = out / "overview-outage.png"
+            clip(page, "#say", ".ov-hero", f)
             written.append(f)
             browser.close()
     finally:

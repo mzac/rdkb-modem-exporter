@@ -320,6 +320,8 @@ def run_demo(
                 "ports": [
                     {"port": 1, "up": True, "speed_bps": 10**9},
                     {"port": 2, "up": False, "speed_bps": None},
+                    {"port": 3, "up": False, "speed_bps": None},
+                    {"port": 4, "up": True, "speed_bps": 2_500_000_000},
                 ]
             },
             "connection_status": {"lan_clients": 6},

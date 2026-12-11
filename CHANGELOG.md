@@ -13,6 +13,25 @@ All notable changes. Versions follow [Semantic Versioning](https://semver.org/).
 * **`rdkb-modem-exporter demo`**: the real UI on seeded synthetic data (10 days of history, no modem
   contacted), and `scripts/screenshots.py` to regenerate the README screenshots.
 
+* **Signal path scene** on the Overview: one illustrated, live SVG instead of five text boxes. The
+  cable carries one strand per channel (colour = health, thick = OFDM/OFDMA, `P` = primary, dashed
+  red = not locked) with moving dots for the direction; the modem shows four lights and the seven
+  registration steps drawn from the data; the Ethernet ports show link and speed; the exporter fans
+  out to Prometheus, Home Assistant, History and the page itself. Faults are shown where they are
+  (lost lock, not registered, modem not answering, stale data). Tooltips on hover and keyboard focus,
+  click to drill down, a vertical layout on phones, no animation with `prefers-reduced-motion` or
+  while the tab is hidden. The Overview cards, gauges, spectrum and the tab bar follow the same look.
+* **Rear panel** card on the Overview: a stylised drawing (our own, not a picture of a device) of the
+  ports on the back, lit from the same data: Ethernet ports with link and speed, the cable connector
+  with a ring in the colour of the signal health, telephone / power / reset as plain shapes. A small
+  per-model table (XB7: four Ethernet ports, port 4 multi-gigabit, two telephone ports; the order is
+  approximate) and a generic panel from the reported port count for every other model.
+* Icons: path data of 24 Material Design Icons (Pictogrammers, Apache 2.0) in `static/icons.js`;
+  see `THIRD-PARTY-NOTICES.md`. Still no font, CDN or inline style: the CSP is unchanged.
+
+### Fixed
+* Spectrum: the y axis showed only its top label.
+
 ### Added (data)
 * Fields read from the status page that is fetched anyway (no extra request): the seven registration
   steps, primary downstream channel, DHCP lease remaining, bridge mode, a stabilised boot time.

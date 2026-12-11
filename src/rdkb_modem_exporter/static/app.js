@@ -177,11 +177,6 @@
     const kinds = [nq ? nq + " SC-QAM" : "", no ? no + " OFDM" : ""].filter(Boolean).join(" + ");
     box.appendChild(card("Internet", m.internet_status || "n/a", m.wan_ipv4 || "", m.internet_up === null ? "na" : (m.internet_up ? "good" : "bad")));
     box.appendChild(card("Uptime", dur(m.uptime_seconds), m.uptime_seconds != null && c.ts ? "since " + new Date((c.ts - m.uptime_seconds) * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "", "na"));
-    box.appendChild(card("Downstream channels", u.ds_locked + " / " + u.ds_total + " locked", kinds, u.ds_total && u.ds_locked < u.ds_total ? "bad" : (u.ds_total ? "good" : "na")));
-    box.appendChild(card("Downstream SNR", num(u.ds_snr_min) + " dB min", "avg " + num(u.ds_snr_avg) + ", max " + num(u.ds_snr_max), worst(ds, "snr_band")));
-    box.appendChild(card("Downstream power", num(u.ds_power_min) + " .. " + num(u.ds_power_max) + " dBmV", "avg " + num(u.ds_power_avg), worst(ds, "power_band")));
-    box.appendChild(card("Upstream channels", u.us_locked + " / " + u.us_total + " locked", "", u.us_total && u.us_locked < u.us_total ? "bad" : (u.us_total ? "good" : "na")));
-    box.appendChild(card("Upstream power", num(u.us_power_min) + " .. " + num(u.us_power_max) + " dBmV", "avg " + num(u.us_power_avg), worst(us, "power_band")));
     const e = u.errors;
     if (e) {
       box.appendChild(card("Corrected codewords", int(e["1h"].corrected) + " (1 h)", int(e["24h"].corrected) + " (24 h)", "na"));
@@ -191,6 +186,10 @@
     } else {
       box.appendChild(card("Codewords (total)", int(u.total_corrected) + " corrected", int(u.total_uncorrectable) + " uncorrectable", "na"));
     }
+    const mem = c.extended && c.extended.hardware && c.extended.hardware.memory;
+    if (mem && mem.dram_total && mem.dram_used != null)
+      box.appendChild(card("Modem memory", Math.round((100 * mem.dram_used) / mem.dram_total) + " % used", Math.round(mem.dram_used / 1048576) + " of " + Math.round(mem.dram_total / 1048576) + " MB", "na"));
+    if (m.dhcp_lease_remaining_s) box.appendChild(card("WAN lease", dur(m.dhcp_lease_remaining_s), "left on the DHCP lease", "na"));
     const p = s.poller;
     box.appendChild(card("Poller", num(p.last_duration_s) + " s", "scrapes ok " + p.scrapes.success + ", failed " + p.scrapes.error, p.consecutive_failures ? "bad" : "good"));
   }
@@ -641,7 +640,7 @@
     setInterval(() => { if (!document.hidden) refreshSlow(); }, 300000);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshLive(); });
   }
-  window.RDKB = { state, go, get, el, num, int, mhz, dur, ago, stamp, glyph, sr, plural, bandWord, GLYPH, assess, isDark };
+  window.RDKB = { state, go, get, el, num, int, mhz, dur, ago, stamp, glyph, sr, plural, bandWord, GLYPH, assess, isDark, failReason };
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (state.chartsBuilt) loadCharts(); if (window.RDKB.onScheme) window.RDKB.onScheme(); });
   init();
 })();
