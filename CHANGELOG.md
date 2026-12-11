@@ -2,7 +2,7 @@
 
 All notable changes. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [2.2.1] - unreleased
+## [2.2.1] - 2026-12-11
 
 ### Added
 * Home Assistant add-on: options `mqtt_tls`, `mqtt_tls_insecure` and `mqtt_discovery_prefix`
