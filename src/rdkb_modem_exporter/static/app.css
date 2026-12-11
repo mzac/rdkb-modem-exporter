@@ -290,3 +290,61 @@ h1 .hi { width: 22px; height: 22px; vertical-align: -4px; margin-right: 8px; }
 .diag-ring { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 6 4; pointer-events: none; animation: diag-ring 1.6s steps(8) infinite; }
 @keyframes diag-ring { to { stroke-dashoffset: -20; } }
 @media (prefers-reduced-motion: reduce) { .diag-ring { animation: none; } }
+
+/* Key figures strip (top of the Overview) */
+.cards { margin: 6px 0 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+@media (min-width: 1000px) { .cards { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .card { padding: 8px 10px; } .card .v { font-size: 16px; } }
+.card .t, .card .v, .card .s { overflow-wrap: anywhere; }
+.card .s.ip { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 2px; }
+.linkbtn { font: inherit; font-size: 12px; padding: 0; border: 0; background: none; color: var(--accent); cursor: pointer; text-decoration: underline; }
+.linkbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+/* Network card: addresses */
+.nh { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-bottom: 10px; }
+.nh h2 { margin: 0; }
+.nhead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.nmode { font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); letter-spacing: .03em; color: var(--muted); background: var(--na-bg); }
+.nmode.router { color: var(--accent); }
+.ngrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 10px 24px; }
+.nsec { min-width: 0; }
+.nsec h3 { font-size: 13px; margin: 0 0 6px; display: flex; align-items: center; gap: 6px; }
+.nrow { display: grid; grid-template-columns: minmax(8.5em, max-content) minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; padding: 3px 0; border-top: 1px solid var(--line); }
+.nrow:first-of-type { border-top: 0; }
+.nl { color: var(--muted); font-size: 12.5px; }
+.nv { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; min-width: 0; }
+.nlist { display: flex; flex-wrap: wrap; gap: 0 10px; }
+.addr { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+.addr[role="button"] { cursor: pointer; border-radius: 4px; }
+.addr.hid { letter-spacing: .02em; }
+.addr[role="button"]:hover { background: var(--hover); }
+.addr:focus-visible, .cp:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cp { display: inline-flex; padding: 3px; border: 1px solid transparent; border-radius: 6px; background: none; cursor: pointer; }
+.cp:hover { background: var(--hover); border-color: var(--line); }
+.cp .bi { width: 15px; height: 15px; fill: var(--muted); } .cp.ok .bi { fill: var(--good); }
+.nnote { margin: 10px 0 0; }
+.nettable { width: 100%; } .nettable th { text-align: left; font-weight: 600; color: var(--muted); white-space: nowrap; padding-right: 16px; }
+.nettable td:last-child { width: 1%; }
+.hide-btn[aria-pressed="true"] { border-color: var(--good); }
+table.nettable th, table.nettable td { text-align: left; white-space: normal; cursor: default; position: static; }
+table.nettable td:last-child { width: 1%; text-align: right; }
+table.nettable td .addr { margin-right: 10px; }
+
+/* Network card + rear panel side by side (the XB7 rear is a tall tower); a generic horizontal panel spans the row */
+#netrow { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 12px; margin: 12px 0; align-items: start; }
+#netrow .ov-card { margin: 0; } .netcol { display: grid; gap: 12px; min-width: 0; }
+#netrow .rear-card.wide { grid-column: 1 / -1; }
+@media (max-width: 900px) { #netrow { grid-template-columns: minmax(0, 1fr); } }
+#overview2 { grid-template-columns: minmax(0, 1fr); }
+.sp.rear.tower { margin: 0 auto; }
+.sp.rear .pairring { fill: none; stroke: var(--sig-na2); stroke-width: 3; opacity: .8; }
+.sp.rear .pairface { fill: #2a3443; stroke: #55637a; }
+.sp.rear .pairglyph { fill: none; stroke: #aab6c3; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.sp.rear .tframe, .sp.rear .eframe { fill: rgba(255, 255, 255, .04); stroke: rgba(255, 255, 255, .16); stroke-width: 1.2; }
+.sp.rear .eframe { stroke: var(--eth); stroke-opacity: .55; }
+.sp.rear .decor.dia, .sp.rear .decor.tri { fill: #7b8796; opacity: .75; }
+.sp.rear .mgbar { fill: #f08a24; }
+.sp.rear .pwrring { fill: none; stroke: #20b2a6; stroke-width: 5; }
+.sp.rear .decor.mark { fill: none; stroke: #7b8796; stroke-width: 1.2; } .sp.rear .decor.markdot { fill: #7b8796; }
+.sp.rear .decor.dc { fill: none; stroke: #7b8796; stroke-width: 1.2; stroke-linecap: round; }
+.sp.rear .decor { pointer-events: none; }

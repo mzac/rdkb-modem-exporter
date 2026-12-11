@@ -67,6 +67,7 @@ class ModemInfo:
     bridge_mode: bool | None = None
     local_time: float | None = None  # the modem's wall clock read as if UTC (epoch seconds)
     boot_ts: int | None = None  # filled by State: stabilised, see State.update
+    network: dict | None = None  # addressing of the stats page (network.parse_setup_blocks)
 
 
 @dataclass(frozen=True, slots=True)

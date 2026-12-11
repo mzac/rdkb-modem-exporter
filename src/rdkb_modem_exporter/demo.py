@@ -48,6 +48,39 @@ _STEPS = (
 )
 
 
+def _demo_setup(lease_s: int | None, v6: bool = True) -> dict:
+    """What the stats page would show, in documentation ranges only (RFC 5737 / 3849)."""
+    wan = {
+        "ipv4": "203.0.113.42",
+        "gateway_v4": "203.0.113.1",
+        "dns_v4": ["198.51.100.53", "198.51.100.54"],
+        "ipv6": "2001:db8:100::42" if v6 else None,
+        "gateway_v6": "fe80::1" if v6 else None,
+        "delegated_prefix": "2001:db8:abcd::/56" if v6 else None,
+        "dns_v6": ["2001:db8:53::53", "2001:db8:53::54"] if v6 else [],
+        "link_local": "fe80::2a0:c9ff:fe00:42" if v6 else None,
+        "dhcp_v4": {"state": "Enabled", "lease_remaining_s": lease_s},
+        "dhcp_v6": {"state": "Enabled", "lease_remaining_s": None},
+    }
+    cm = {
+        "ip": "192.0.2.42", "mask": "255.255.255.0", "gateway": "192.0.2.1", "tftp": None,
+        "time_server": None, "lease_s": 5 * 86400 + 3600,
+        "renew_s": 2 * 86400, "rebind_s": 4 * 86400,
+    }  # fmt: skip
+    return {"wan": wan, "cm": cm}
+
+
+def _demo_conn(lease_s: int | None, router: bool) -> dict:
+    out: dict = {"lan_clients": 6}
+    if router:
+        out["lan"] = {
+            "ipv4": "10.0.0.1", "mask": "255.255.255.0", "dhcp_server": "Enabled",
+            "dhcp_lease_s": 86400, "gateway_ll_v6": "fe80::1", "gateway_v6": "2001:db8:abcd::1",
+            "delegated_prefix": "2001:db8:abcd::/64", "dns_v6": ["2001:db8:53::53"],
+        }  # fmt: skip
+    return out
+
+
 def _registration(complete: int = 7) -> tuple[RegStep, ...]:
     return tuple(
         RegStep(k, label, "Complete" if i < complete else "In Progress", i < complete)
@@ -98,7 +131,12 @@ class DemoModem:
                     ds[i] = rep(c, snr_db=31.6)
             us[2] = rep(us[2], power_dbmv=52.8)
         elif sc == "router":
-            info = rep(info, bridge_mode=False, dhcp_lease_remaining_s=None)
+            info = rep(
+                info,
+                bridge_mode=False,
+                dhcp_lease_remaining_s=None,
+                network=_demo_setup(None),
+            )
         elif sc == "unknown":
             info = ModemInfo(
                 internet_status=info.internet_status,
@@ -230,6 +268,7 @@ class DemoModem:
             bridge_mode=True,
             local_time=ts - 5 * 3600,
         )
+        info = dataclasses.replace(info, network=_demo_setup(info.dhcp_lease_remaining_s))
         if not history:
             info, ds, us = self._scenario(info, ds, us)
         snap = Snapshot(ts, info, tuple(ds), tuple(us))
@@ -330,7 +369,7 @@ def run_demo(
                     {"port": 4, "up": True, "speed_bps": 2_500_000_000},
                 ]
             },
-            "connection_status": {"lan_clients": 6},
+            "connection_status": _demo_conn(None, scenario == "router"),
         },
         {
             n: {"ok": True, "error": "", "last_success": time.time(), "last_attempt": time.time()}

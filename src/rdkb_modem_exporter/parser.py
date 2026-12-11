@@ -15,6 +15,7 @@ import re
 
 from bs4 import BeautifulSoup
 
+from rdkb_modem_exporter import network, pages
 from rdkb_modem_exporter.models import (
     DownstreamChannel,
     ModemInfo,
@@ -277,6 +278,26 @@ def _bridge_mode(soup, rows: dict[str, str]) -> bool | None:
     return False if rows else None
 
 
+def _network(soup, expose: bool) -> dict | None:
+    try:
+        blocks = pages.blocks_of(soup)
+        if not any(rows for _, rows in blocks):
+            blocks = [("", {k: v for k, v in _raw_rows(soup).items()})]
+        return network.parse_setup_blocks(blocks, expose)
+    except Exception:  # noqa: BLE001 - addressing is a bonus: never hurt the stats parse
+        return None
+
+
+def _raw_rows(soup) -> dict[str, str]:
+    rows: dict[str, str] = {}
+    for div in soup.select("div.form-row"):
+        for lab, val in zip(
+            div.select("span.readonlyLabel"), div.select("span.value"), strict=False
+        ):
+            rows.setdefault(_key(lab.get_text(" ")), _clean(val.get_text(" ")))
+    return rows
+
+
 def _parse_info(soup, expose_wan_ip: bool) -> ModemInfo:
     rows = _form_rows(soup)
     primary = _PRIMARY.search(soup.get_text(" "))
@@ -298,6 +319,7 @@ def _parse_info(soup, expose_wan_ip: bool) -> ModemInfo:
         dhcp_lease_remaining_s=lease_to_seconds(rows.get("dhcp lease expire time (ipv4)")),
         bridge_mode=_bridge_mode(soup, rows),
         local_time=_local_time(rows.get("local time")),
+        network=_network(soup, expose_wan_ip),
     )
 
 

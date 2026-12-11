@@ -161,7 +161,7 @@
     const t = el("div", "t"); t.appendChild(document.createTextNode(title + " ")); t.appendChild(glyph(band)); t.appendChild(sr(bandWord[band]));
     d.appendChild(t);
     d.appendChild(el("div", "v", value));
-    d.appendChild(el("div", "s", sub || " "));
+    d.appendChild(sub instanceof Node ? sub : el("div", "s", sub || " "));
     return d;
   }
   function renderCards() {
@@ -175,7 +175,14 @@
     };
     const nq = ds.filter((x) => x.kind === "sc-qam").length, no = ds.filter((x) => x.kind === "ofdm").length;
     const kinds = [nq ? nq + " SC-QAM" : "", no ? no + " OFDM" : ""].filter(Boolean).join(" + ");
-    box.appendChild(card("Internet", m.internet_status || "n/a", m.wan_ipv4 || "", m.internet_up === null ? "na" : (m.internet_up ? "good" : "bad")));
+    const A = window.RDKB && window.RDKB.addr, ip = A && A.brief();
+    let isub = m.wan_ipv4 || "";
+    if (ip) {
+      isub = el("div", "s ip"); isub.appendChild(A.span(ip));
+      const more = el("button", "linkbtn", "details"); more.type = "button"; more.addEventListener("click", A.jump);
+      isub.appendChild(document.createTextNode(" · ")); isub.appendChild(more);
+    }
+    box.appendChild(card("Internet", m.internet_status || "n/a", isub, m.internet_up === null ? "na" : (m.internet_up ? "good" : "bad")));
     box.appendChild(card("Uptime", dur(m.uptime_seconds), m.uptime_seconds != null && c.ts ? "since " + new Date((c.ts - m.uptime_seconds) * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "", "na"));
     const e = u.errors;
     if (e) {
@@ -518,7 +525,8 @@
     const m = c.modem || {}, p = s.poller, cfg = s.config, rq = p.requests || {};
     const sec = (title, rows) => { const d = el("div", "sys"); d.appendChild(el("h2", "", title)); d.appendChild(dl(rows)); box.appendChild(d); };
     sec("Modem", [["Vendor", m.vendor], ["Model", m.model], ["Product type", m.product_type], ["Firmware", m.firmware],
-      ["Internet", m.internet_status], ["Uptime", m.uptime_seconds != null ? dur(m.uptime_seconds) : null], ["WAN address", m.wan_ipv4]]);
+      ["Internet", m.internet_status], ["Uptime", m.uptime_seconds != null ? dur(m.uptime_seconds) : null]]);
+    if (window.RDKB && window.RDKB.addr) box.appendChild(window.RDKB.addr.systemTable());
     const reqs = Object.entries(rq).filter(([, r]) => r.count).map(([k, r]) => k + " " + num(r.avg_s) + " s (" + r.count + ")").join(", ");
     sec("Exporter", [["Version", "v" + s.version], ["Poll interval", cfg.poll_interval + " s"], ["Session", cfg.session_mode],
       ["Last poll took", num(p.last_duration_s) + " s"], ["Polls ok / failed", p.scrapes.success + " / " + p.scrapes.error],

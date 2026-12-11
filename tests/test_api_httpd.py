@@ -280,3 +280,21 @@ def test_diagnosis_endpoint(served):
     assert doc["history"] is True and "Possible causes" in doc["note"]
     r, _ = req(srv, "HEAD", "/api/v1/diagnosis")
     assert r.status == 200
+
+
+def test_current_network_document(served):
+    srv, ctx = served
+    st, doc = get_json(srv, "/api/v1/current")
+    net = doc["modem"]["network"]
+    assert doc["modem"]["wan_ipv4"] == net["wan"]["ipv4"]  # kept for compatibility
+    assert net["addresses_shown"] is True and set(net) >= {"mode", "wan", "cm", "mta", "lan"}
+    assert "lan" not in doc["extended"].get("connection_status", {})
+
+
+def test_current_network_hidden_when_not_exposed(served):
+    srv, ctx = served
+    ctx.cfg.__dict__["expose_wan_ip"] = False  # frozen dataclass: the handler reads cfg live
+    st, doc = get_json(srv, "/api/v1/current")
+    net = doc["modem"]["network"]
+    assert net is None or (net["addresses_shown"] is False and net["wan"]["ipv4"] is None)
+    assert doc["modem"]["wan_ipv4"] is None

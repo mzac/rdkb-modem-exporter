@@ -23,9 +23,12 @@ All notable changes. Versions follow [Semantic Versioning](https://semver.org/).
   while the tab is hidden. The Overview cards, gauges, spectrum and the tab bar follow the same look.
 * **Rear panel** card on the Overview: a stylised drawing (our own, not a picture of a device) of the
   ports on the back, lit from the same data: Ethernet ports with link and speed, the cable connector
-  with a ring in the colour of the signal health, telephone / power / reset as plain shapes. A small
-  per-model table (XB7: four Ethernet ports, port 4 multi-gigabit, two telephone ports; the order is
-  approximate) and a generic panel from the reported port count for every other model.
+  with a ring in the colour of the signal health. The XB7 (CGM4331COM / XB7-T) is drawn as the upright
+  tower it is, seen from behind: a pairing button (a passive drawing, never a control), two idle
+  telephone jacks, the 2 x 2 Ethernet block with port 4 marked multi-gigabit, then the cable connector
+  and the power jack; the layout is confirmed for this model. Every other model gets a generic
+  horizontal panel from the reported port count. The card sits beside the Network card (and stacks
+  below it on a phone).
 * Icons: path data of 31 Material Design Icons (Pictogrammers, Apache 2.0) in `static/icons.js`;
   see `THIRD-PARTY-NOTICES.md`. Still no font, CDN or inline style: the CSP is unchanged.
 
@@ -37,6 +40,23 @@ All notable changes. Versions follow [Semantic Versioning](https://semver.org/).
   what to check, the evidence numbers and an "If you call your ISP, tell them..." checklist with a
   Copy button. Uses the same reference bands as the gauges. Not published to Home Assistant.
   [docs/diagnosis.md](docs/diagnosis.md). Demo scenario `ingress`.
+* **Network card and addressing information**: the Overview has a "Network" card (IPv4 and IPv6
+  sections, gateway, DNS, DHCP state and lease countdowns, the bridge / router badge, copy buttons,
+  and in router mode the LAN gateway, mask and DHCP server), a full table on the System tab, a short
+  address line in the signal-path tooltips, and the Internet key figure shows the masked WAN address
+  with a "details" link. Parsed from pages already read: the stats page (WAN IPv4 / IPv6, gateways,
+  DNS v4 / v6, delegated prefix, link-local, DHCPv4 / DHCPv6 client and lease, and the cable-modem
+  and phone-adapter blocks only when they carry data) and the connection-status page (LAN side, WAN
+  summary). Every address is validated with `ipaddress`; blank or malformed is `null`.
+  API: `modem.network` in `/api/v1/current` (`modem.wan_ipv4` is kept).
+  **Privacy**: addresses are **masked by default** in the UI (`203.0.•••.••`); click or press Enter
+  on one to show it, or use the "Addresses hidden" switch (remembered in the browser) so a screenshot
+  is safe to share. `EXPOSE_WAN_IP=false` now means "show public addresses": the parser keeps none of
+  them and the API, UI and MQTT carry none. Addresses are never metric labels and there are no new
+  Home Assistant entities.
+* **Key figures first**: the summary cards (Internet, uptime, codewords, memory, lease, poller) moved
+  from the bottom of the Overview to a strip right under the status sentence: one row on desktop,
+  two columns on a phone.
 * **Home Assistant blueprints** (`blueprints/automation/rdkb_modem_exporter/`): Internet down (and
   recovered), modem restarted, signal quality degraded or critical, burst of uncorrectable errors,
   lost lock / not registered, daily or weekly summary; Import Blueprint buttons in the README and

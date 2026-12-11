@@ -404,13 +404,26 @@
       tip: ["Upstream ch " + r.channel_id + " · " + R.mhz(r.frequency_hz) + " MHz" + (r.modulation ? " · " + r.modulation : ""),
         "power " + f1(r.power_dbmv) + " dBmV (" + (r.power_band === "na" ? "not rated" : w[r.power_band]) + ")", r.locked === false ? "✖ not locked" : "locked"] }));
     const M = { first, failing, old, ds, us, c, st };
+    // "WAN 203.0.•••.•• · gw 203.0.•••.•• · DNS 198.51.•••.••" (masked like everywhere else; empty when not shown)
+    function lanLine() {
+      const n = R.addr && R.addr.net(), l = n && n.lan; if (!l || !(l.cidr || l.ipv4)) return "";
+      return "Gateway " + (l.cidr || l.ipv4) + (l.dhcp_server ? " · DHCP " + (/^[\d.]+$/.test(l.dhcp_server) ? R.addr.text(l.dhcp_server) : l.dhcp_server.toLowerCase()) : "");
+    }
+    function addrLine(mm) {
+      const A = R.addr, n = A && A.net(); if (!n || !n.wan) return mm.wan_ipv4 ? "WAN address " + (A ? A.text(mm.wan_ipv4) : mm.wan_ipv4) : "";
+      const w = n.wan, p = [];
+      if (w.ipv4) p.push("WAN " + A.text(w.ipv4)); if (w.gateway_v4) p.push("gateway " + A.text(w.gateway_v4));
+      if (w.dns_v4 && w.dns_v4.length) p.push("DNS " + w.dns_v4.map(A.text).join(", "));
+      if (w.ipv6) p.push("IPv6 " + A.text(w.ipv6));
+      return p.join(" · ");
+    }
     const lost = (n, t) => (t ? t - n : 0);
     // provider
     const net = first ? "na" : m.internet_up === true ? "good" : m.internet_up === false ? "bad" : "na";
     const lastKnown = old ? " (last known)" : "";
     M.prov = { band: old ? "na" : net, line: first ? "no reading yet" : (m.internet_up === true ? "Internet active" : m.internet_up === false ? "Internet not active" : "Internet state unknown") + lastKnown,
       tip: ["Your provider's side of the cable", first ? "Nothing read yet." : "The modem reports: Internet " + (m.internet_status || "unknown") + (old ? " (last known)" : ""),
-        m.wan_ipv4 ? "WAN address " + m.wan_ipv4 : "", m.dhcp_lease_remaining_s ? "DHCP lease: " + R.dur(m.dhcp_lease_remaining_s) + " left" : ""] };
+        addrLine(m), m.dhcp_lease_remaining_s ? "DHCP lease: " + R.dur(m.dhcp_lease_remaining_s) + " left" : ""] };
     // the two bundles
     const dsBad = lost(s.ds_locked, s.ds_total), usBad = lost(s.us_locked, s.us_total);
     const dsBand = first || old ? "na" : worst(ds.map((l) => l.band)), usBand = first || old ? "na" : worst(us.map((l) => l.band));
@@ -450,7 +463,7 @@
     M.lan = { band: first || old || !ports ? "na" : up ? "good" : "marginal",
       line: [(ports ? up + " of " + ports.length + " ports linked" : "port status not read") + (clients != null ? " · " + R.plural(clients, "client") : "") + lastKnown, (ports ? up + " of " + ports.length + " ports linked" : "ports not read") + lastKnown, ports ? up + " of " + ports.length + " linked" : "ports not read"],
       tip: ["Your side: the Ethernet ports of the modem", ports ? ports.map((x) => "port " + x.port + ": " + (x.up ? (x.speed_bps ? speed(x.speed_bps) + "b/s" : "up") : "no link")).join(" · ") : "The LAN page is not read (extended stats off or not supported).",
-        clients != null ? R.plural(clients, "client") + " connected" : "", M.mode === "bridge" ? "Bridge mode: the modem only passes traffic; your own router does the rest." : M.mode === "router" ? "Router mode: the gateway routes and serves Wi-Fi itself." : ""] };
+        clients != null ? R.plural(clients, "client") + " connected" : "", lanLine(), M.mode === "bridge" ? "Bridge mode: the modem only passes traffic; your own router does the rest." : M.mode === "router" ? "Router mode: the gateway routes and serves Wi-Fi itself." : ""] };
     // exporter and its poll link
     const pband = first ? "na" : p.up === false || p.circuit_open ? "bad" : p.consecutive_failures ? (p.last_reason === "session_expired" ? "marginal" : "bad") : c.stale ? "marginal" : "good";
     M.poll = { band: pband, every: cfg.poll_interval,
@@ -712,18 +725,94 @@
   }
   R.renderFlow = renderFlow;
   /* ================= rear panel: the ports on the back, lit from the same data ================= */
-  // Our own stylised drawing, not a picture of any device. Port COUNTS per model come from what the
-  // modem's pages report (4 Ethernet ports, port 4 multi-gigabit on the XB7); the ORDER and the
-  // telephone/power/reset shapes are approximate. Unknown models get a generic panel built from
-  // the number of Ethernet ports the modem reports.
+  // Our own stylised drawing, not a picture of any device. The XB7 layout is confirmed (an upright
+  // tower: pairing button, 2 phone jacks, 2 x 2 Ethernet with port 4 multi-gigabit, cable connector and
+  // power jack); port states come from what the modem's pages report. Unknown models get a generic
+  // horizontal panel built from the number of Ethernet ports the modem reports.
   const REAR_LAYOUTS = [
-    { match: /XB7|CGM4331|TG4482/i, name: "XB7", eth: 4, mgig: [4], tel: 2, usb: 0 },
+    { match: /XB7|CGM4331|TG4482/i, name: "XB7", eth: 4, mgig: [4], tel: 2, usb: 0, tower: true },
   ];
   function rearLayout(m, ports) {
     const id = [m.product_type, m.model].filter(Boolean).join(" ");
     const known = id && REAR_LAYOUTS.find((l) => l.match.test(id));
     if (known) return { ...known, eth: ports ? Math.max(ports.length, known.eth) : known.eth, generic: false };
     return { name: "", eth: ports ? ports.length : 4, mgig: [], tel: 0, usb: 0, generic: true };
+  }
+  function rearNote(L, M) {
+    const note = $("rearnote");
+    if (note) note.textContent = (M.mode === "bridge" ? "Bridge mode: the Ethernet ports pass the provider's connection straight through to your own router. " : M.mode === "router" ? "Router mode: the Ethernet ports are on the gateway's own network. " : "") +
+      (L.generic ? "Generic drawing from the " + L.eth + " Ethernet ports " + (M.ports ? "the modem reports" : "most gateways have") + "; the real back may look different." : L.tower ? "Drawing of the " + L.name + " back as seen from behind (a tower: ports as on the real device). The lights come from the data, not from the real LEDs; the round button at the top is only drawn." : "Drawing for the " + L.name + ": the port order is approximate, the lights come from the data.") +
+      (M.ports ? "" : " Ethernet link states are not read (extended stats off or not supported).");
+  }
+  // The XB7 is an upright tower: seen from behind, a tall panel (own vector drawing, not a picture of the
+  // device): a pairing button (drawn only, never a control), two telephone jacks, a 2 x 2 block of Ethernet
+  // ports (port 4 multi-gigabit), then the cable connector and the power jack side by side.
+  function renderRearTower(box, c, M, L) {
+    const PW = 300, H = 440, W = Math.max(Math.floor(box.clientWidth) || 300, 240), z = Math.min(W, 300) / PW;
+    const root = svg("svg", { class: "sp rear tower", width: Math.floor(PW * z), height: Math.floor(H * z), viewBox: "0 0 " + PW + " " + H, role: "group",
+      "aria-label": "Rear panel of the modem (" + L.name + "): the pairing button (a drawing only), " + L.tel + " telephone ports, " + L.eth + " Ethernet ports, the cable connector and the power jack." }, box);
+    svg("rect", { class: "t-sh", x: 24, y: H - 24, width: PW - 48, height: 22, rx: 11, fill: "url(#sp-shadow)" }, root);
+    svg("rect", { class: "plate", x: 20.5, y: 2.5, width: PW - 41, height: H - 16, rx: 34, fill: "url(#sp-face)" }, root);
+    svg("rect", { class: "face-hi", x: 21.5, y: 3.5, width: PW - 43, height: H - 18, rx: 33 }, root);
+    const cap = (g, x, y, t, on) => svg("text", { class: "sp-f" + (on ? " on" : ""), x, y, "text-anchor": "middle" }, g, t);
+    const jack = (g, cx, cy, s, n) => {
+      svg("rect", { class: "rj-bz", x: cx - 19 * s, y: cy - 16 * s, width: 38 * s, height: 32 * s, rx: 4 }, g);
+      svg("path", { class: "rj-cv", d: "M" + (cx - 14 * s) + " " + (cy - 10 * s) + "h" + 28 * s + "v" + 14 * s + "h-" + 6 * s + "v" + 6 * s + "h-" + 16 * s + "v-" + 6 * s + "h-" + 6 * s + "z" }, g);
+      for (let i = 0; i < n; i++) svg("path", { class: "rj-pin", d: "M" + (cx - ((n - 1) * 3 * s) / 2 + i * 3 * s) + " " + (cy - 10 * s) + "v" + 5 * s }, g);
+    };
+    // 1. the pairing button: a passive shape, not focusable, not described as something to press
+    const pb = svg("g", { class: "decor pairbtn", "aria-hidden": "true" }, root);
+    svg("circle", { class: "pairring", cx: 150, cy: 50, r: 27 }, pb); svg("circle", { class: "pairface", cx: 150, cy: 50, r: 20 }, pb);
+    svg("path", { class: "pairglyph", d: "M141 47h14l-4-4M159 53h-14l4 4" }, pb);
+    cap(root, 150, 96, L.name);
+    // 2. telephone jacks (no state: the pages say nothing about them)
+    svg("rect", { class: "tframe", x: 44, y: 112, width: 212, height: 58, rx: 8 }, root);
+    svg("path", { class: "decor dia", d: "M150 135l7 7-7 7-7-7z" }, root);
+    [0, 1].forEach((i) => {
+      const cx = i ? 216 : 84, g = svg("g", { class: "port tel na" }, root);
+      svg("rect", { class: "pad", x: cx - 30, y: 118, width: 60, height: 46, rx: 8 }, g);
+      jack(g, cx, 141, 1.05, 4);
+      cap(root, i ? 180 : 120, 146, String(i + 1));
+      hot(g, { k: "tel" + (i + 1), tip: ["Telephone port " + (i + 1), "The modem's pages say nothing about this port, so it is drawn without a state."] });
+    });
+    // 3. Ethernet 2 x 2
+    svg("rect", { class: "eframe", x: 44, y: 184, width: 212, height: 160, rx: 8 }, root);
+    svg("path", { class: "decor tri", d: "M150 246l8 14h-16z" }, root);
+    const es = 1.15;
+    for (let i = 0; i < L.eth && i < 4; i++) {
+      const pt = M.ports ? M.ports.find((q) => q.port === i + 1) || M.ports[i] : null, mg = L.mgig.includes(i + 1);
+      const cx = i % 2 ? 216 : 84, cy = i < 2 ? 218 : 296;
+      const state = !pt || M.old || M.first ? "na" : pt.up ? "good" : "off";
+      const g = svg("g", { class: "port eth " + state + (mg ? " mg" : "") }, root);
+      svg("rect", { class: "pad", x: cx - 31, y: cy - 25, width: 62, height: 62, rx: 8 }, g);
+      if (state === "good") svg("circle", { class: "led-glow", cx, cy, r: 36, fill: "url(#spg-good)" }, g);
+      jack(g, cx, cy, es, 8);
+      svg("rect", { class: "rj-led a " + state, x: cx - 17 * es, y: cy - 15 * es, width: 7 * es, height: 3.2 * es, rx: 1 }, g);
+      svg("rect", { class: "rj-led b " + (state === "good" && pt.speed_bps >= 2.5e9 ? "fast" : state), x: cx + 10 * es, y: cy - 15 * es, width: 7 * es, height: 3.2 * es, rx: 1 }, g);
+      cap(g, cx, cy + 34, !pt ? "?" : pt.up ? (pt.speed_bps ? speed(pt.speed_bps) : "up") : "no link", state === "good");
+      cap(g, i % 2 ? 180 : 120, cy + 4, String(i + 1));
+      if (mg) svg("rect", { class: "mgbar", x: 190, y: cy - 14, width: 3.5, height: 28, rx: 1.5 }, g);
+      const sayS = !pt ? "link state not read" : pt.up ? "linked" + (pt.speed_bps ? " at " + speed(pt.speed_bps) + "b/s" : "") : "no link";
+      hot(g, { k: "eth" + (i + 1), tip: ["Ethernet port " + (i + 1) + (mg ? " (2.5 Gb/s capable)" : ""), sayS + (M.old && pt ? " (last known)" : ""),
+        M.mode === "bridge" ? "Bridge mode: this port passes the provider's connection straight through." : M.mode === "router" ? "Router mode: this port is on the gateway's own LAN." : ""], go: () => R.go("#system") });
+    }
+    // 4. cable connector (left) and power jack (right)
+    const band = M.first || M.old ? "na" : worst([M.dsl.band, M.usl.band]), s = c.summary || {};
+    const cx = 84, cy = 388, g = svg("g", { class: "port coaxp " + band }, root);
+    svg("rect", { class: "pad", x: cx - 32, y: cy - 38, width: 64, height: 64, rx: 8 }, g);
+    svg("circle", { class: "led-glow", cx, cy, r: 38, fill: "url(#spg-" + band + ")" }, g);
+    svg("circle", { class: "ring " + band, cx, cy, r: 23 }, g);
+    svg("path", { class: "metal", fill: "url(#sp-metal)", d: "M" + [0, 1, 2, 3, 4, 5].map((i) => (cx + 17 * Math.cos((i * Math.PI) / 3)).toFixed(1) + " " + (cy + 17 * Math.sin((i * Math.PI) / 3)).toFixed(1)).join("L") + "Z" }, g);
+    svg("circle", { class: "thread", cx, cy, r: 11 }, g); svg("circle", { class: "diel", cx, cy, r: 7.5 }, g); svg("circle", { class: "pin", cx, cy, r: 2 }, g);
+    cap(g, cx, cy - 31, M.first ? "?" : (s.ds_locked ?? "?") + "↓ " + (s.us_locked ?? "?") + "↑", band === "good");
+    svg("circle", { class: "decor mark", cx, cy: 424, r: 3.4 }, root); svg("circle", { class: "decor markdot", cx, cy: 424, r: 0.9 }, root);
+    hot(g, { k: "coax", tip: ["Cable (coax) connector", M.first ? "Nothing read yet." : M.dsl.n + " downstream, " + M.usl.n + " upstream" + (M.old ? " (last known)" : ""), "The ring shows the worst signal band: " + (band === "na" ? "unknown" : R.bandWord[band]) + "."],
+      label: "Cable connector: " + (M.first ? "nothing read yet" : M.dsl.n + " downstream, " + M.usl.n + " upstream, " + R.bandWord[band]), go: () => R.go("#channels") });
+    const px = 216, pg = svg("g", { class: "port pwr" }, root);
+    svg("rect", { class: "pad", x: px - 32, y: cy - 38, width: 64, height: 64, rx: 8 }, pg);
+    svg("circle", { class: "pwrring", cx: px, cy, r: 21 }, pg); svg("circle", { class: "rj-cv", cx: px, cy, r: 12 }, pg); svg("circle", { class: "pin", cx: px, cy, r: 2.4 }, pg);
+    svg("path", { class: "decor dc", d: "M209 424h14M209 427.5h3M214 427.5h3M219 427.5h3" }, root);
+    hot(pg, { k: "pwr", tip: ["Power input", M.failing ? "The exporter gets no answer: check that the modem has power." : M.first ? "" : "The modem answers, so it has power."] });
   }
   function renderRear() {
     const box = $("rear"); if (!box) return;
@@ -732,6 +821,14 @@
     const focused = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.k : null;
     const m = c.modem || {}, L = rearLayout(m, M.ports), W = Math.max(Math.floor(box.clientWidth) || 300, 280);
     box.replaceChildren(); sp.cur = { box, tip: null };
+    const card = box.closest(".rear-card"); if (card) card.classList.toggle("wide", !L.tower);
+    if (L.tower) {
+      renderRearTower(box, c, M, L);
+      sp.cur.tip = el("div", "sp-tip"); sp.cur.tip.hidden = true; sp.cur.tip.setAttribute("role", "tooltip"); box.appendChild(sp.cur.tip);
+      rearNote(L, M);
+      if (focused) { const f = box.querySelector('[data-k="' + focused + '"]'); if (f && f.focus) f.focus({ preventScroll: true }); }
+      return;
+    }
     const ethP = Math.min(50, Math.max(34, (Math.min(W, 660) - 60) / Math.max(L.eth, 4))), es = ethP / 50;
     // groups left to right; on a narrow card the Ethernet block gets its own row
     const groups = [];
@@ -816,10 +913,7 @@
       }
     });
     sp.cur.tip = el("div", "sp-tip"); sp.cur.tip.hidden = true; sp.cur.tip.setAttribute("role", "tooltip"); box.appendChild(sp.cur.tip);
-    const note = $("rearnote");
-    if (note) note.textContent = (M.mode === "bridge" ? "Bridge mode: the Ethernet ports pass the provider's connection straight through to your own router. " : M.mode === "router" ? "Router mode: the Ethernet ports are on the gateway's own network. " : "") +
-      (L.generic ? "Generic drawing from the " + L.eth + " Ethernet ports " + (M.ports ? "the modem reports" : "most gateways have") + "; the real back may look different." : "Drawing for the " + L.name + ": the port order is approximate, the lights come from the data.") +
-      (M.ports ? "" : " Ethernet link states are not read (extended stats off or not supported).");
+    rearNote(L, M);
     if (focused) { const f = box.querySelector('[data-k="' + focused + '"]'); if (f && f.focus) f.focus({ preventScroll: true }); }
   }
   R.renderRear = renderRear;

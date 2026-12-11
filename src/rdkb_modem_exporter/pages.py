@@ -8,10 +8,13 @@ does not look as expected gives ``None``, never an exception.
 
 from __future__ import annotations
 
+import contextlib
 import re
 from dataclasses import dataclass
 
 from bs4 import BeautifulSoup
+
+from rdkb_modem_exporter import network
 
 __all__ = ["PAGES", "PageSpec", "check_registry", "parse_page", "to_bytes", "to_bits_per_s"]
 
@@ -63,8 +66,11 @@ def to_bits_per_s(text: str | None) -> int | None:
 
 
 def _blocks(html: str) -> list[tuple[str, dict[str, str]]]:
+    return blocks_of(BeautifulSoup(html, "lxml"))
+
+
+def blocks_of(soup) -> list[tuple[str, dict[str, str]]]:
     """[(heading, {label: value})] of every ``div.module`` (the page's own layout)."""
-    soup = BeautifulSoup(html, "lxml")
     out = []
     for mod in soup.select("div.module"):
         h = mod.find("h2")
@@ -114,19 +120,28 @@ def _lan(html: str) -> dict | None:
     return {"ports": ports} if ports else None
 
 
-def _connection(html: str) -> dict | None:
-    for _, rows in _blocks(html):
+def _connection(html: str, expose: bool = True) -> dict | None:
+    blocks = _blocks(html)
+    out: dict = {}
+    for _, rows in blocks:
         for key, val in rows.items():
             if key.startswith("no of clients connected") and val.strip().isdigit():
-                return {"lan_clients": int(val.strip())}
-    return None
+                out["lan_clients"] = int(val.strip())
+                break
+        if "lan_clients" in out:
+            break
+    with contextlib.suppress(Exception):  # the addresses are a bonus; the client count stays
+        out.update(network.parse_connection_blocks(blocks, expose) or {})
+    return out or None
 
 
 _PARSERS = {"connection_status": _connection, "hardware": _hardware, "lan": _lan}
 
 
-def parse_page(name: str, html: str) -> dict | None:
+def parse_page(name: str, html: str, expose: bool = True) -> dict | None:
     try:
+        if name == "connection_status":
+            return _connection(html, expose)
         return _PARSERS[name](html)
     except Exception:  # noqa: BLE001 - a page that changed shape must not hurt the poller
         return None

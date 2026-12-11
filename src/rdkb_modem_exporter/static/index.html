@@ -32,6 +32,7 @@
 
   <section id="p-overview" role="tabpanel" aria-labelledby="tab-overview">
     <p id="say" class="say" aria-live="polite"></p>
+    <section id="cards" class="cards" aria-label="Key figures"></section>
     <section class="ov-card ov-wide ov-hero" aria-labelledby="h-flow"><h2 id="h-flow" data-icon="transit-connection-variant">Signal path</h2>
       <div id="flow" class="flow"></div>
       <details class="help"><summary>What am I looking at?</summary>
@@ -45,8 +46,14 @@
         </dl>
         <p>Point at, or tab to, any part for its numbers; click it for the details.</p>
       </details></section>
-    <section class="ov-card ov-wide dg-card" aria-labelledby="h-diag"><h2 id="h-diag" data-icon="stethoscope">Diagnosis</h2>
-      <div id="diag" class="diag" aria-live="polite"><p class="muted">Looking at the readings...</p></div></section>
+    <div id="netrow"><div class="netcol">
+      <section id="network" class="ov-card net-card" aria-labelledby="h-net"><div class="nh"><h2 id="h-net" data-icon="ip-network-outline">Network</h2><div id="nethead" class="nhead"></div></div>
+      <div id="netbody"><p class="muted">Waiting for the first reading.</p></div></section>
+      <section class="ov-card dg-card" aria-labelledby="h-diag"><h2 id="h-diag" data-icon="stethoscope">Diagnosis</h2>
+        <div id="diag" class="diag" aria-live="polite"><p class="muted">Looking at the readings...</p></div></section>
+      </div>
+      <section class="ov-card rear-card" aria-labelledby="h-rear"><h2 id="h-rear" data-icon="ethernet">Rear panel</h2><div id="rear" class="flow rearbox"></div><p id="rearnote" class="muted"></p></section>
+    </div>
     <div id="overview">
       <section class="ov-card" aria-labelledby="h-gauges"><h2 id="h-gauges" data-icon="speedometer">Signal health</h2><div id="gauges" class="gauges"></div></section>
       <section class="ov-card" aria-labelledby="h-spec"><h2 id="h-spec" data-icon="chart-bar">Channels by frequency</h2>
@@ -60,10 +67,8 @@
       </section>
     </div>
     <div id="overview2">
-      <section class="ov-card" aria-labelledby="h-rear"><h2 id="h-rear" data-icon="ethernet">Rear panel</h2><div id="rear" class="flow rearbox"></div><p id="rearnote" class="muted"></p></section>
       <section class="ov-card" aria-labelledby="h-tl"><h2 id="h-tl" data-icon="timeline-clock-outline">Last 24 hours</h2><div id="timeline" class="timeline"></div><p id="tlnote" class="muted"></p></section>
     </div>
-    <section id="cards" class="cards"></section>
   </section>
 
   <section id="p-channels" role="tabpanel" aria-labelledby="tab-channels" hidden>
@@ -106,7 +111,7 @@
       Documentation and source: github.com/mzac/rdkb-modem-exporter.
       Metrics for Prometheus are at <a href="metrics">/metrics</a>.
       The signal path and the rear panel are this project's own drawings, not pictures of a device; the rear panel's
-      port order is approximate.
+      lights come from the data, not from the real LEDs.
       Icons: Material Design Icons by Pictogrammers (Apache License 2.0). Charts: uPlot (MIT).
     </p>
   </section>
@@ -116,5 +121,6 @@
   <script src="static/app.js"></script>
   <script src="static/overview.js"></script>
   <script src="static/diagnosis.js"></script>
+  <script src="static/addr.js"></script>
 </body>
 </html>

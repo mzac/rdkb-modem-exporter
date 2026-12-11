@@ -197,7 +197,7 @@ class Poller:
         st["last_attempt"] = now
         try:
             html = self.client.fetch_page(best.path, best.name, best.timeout)
-            data = parse_page(best.name, html)
+            data = parse_page(best.name, html, cfg.expose_wan_ip)
             st.update(ok=data is not None, error="" if data is not None else "unexpected_page")
             if data is not None:
                 st.update(last_success=now, data=data)

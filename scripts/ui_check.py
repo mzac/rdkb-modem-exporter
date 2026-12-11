@@ -8,7 +8,10 @@ Fails (exit 1) when, at 1380/1440 px desktop and 390 px phone, in light and dark
   * the page scrolls sideways, a chart is blank,
   * the console shows an error/warning, a CSP violation or a page error, or a request fails,
   * the signal-path scene of the Overview has overlapping or clipped parts, does not animate, keeps
-    animating while hidden or with reduced motion, or does not draw in a demo scenario.
+    animating while hidden or with reduced motion, or does not draw in a demo scenario,
+  * the key-figures strip is not directly under the status sentence (one row on desktop, two columns
+    on the phone), the Network card sticks out or overlaps, an address is visible while hidden, the
+    hide switch / reveal click / copy button / System table do not work.
 Needs `pip install playwright && playwright install chromium`. Not part of the unit tests.
 """
 
@@ -184,6 +187,18 @@ JS_REAR = """() => {
   if (!document.getElementById('rearnote').textContent) out.push('rear panel: no note under it');
   return out.slice(0, 6);
 }"""
+# the XB7 rear is a tall tower; its pairing button is a passive drawing (never focusable, never a control)
+JS_TOWER = """() => {
+  const s = document.querySelector('#rear svg.rear.tower');
+  if (!s) return null;
+  const out = [], r = s.getBoundingClientRect(), b = s.querySelector('.pairbtn');
+  if (!(r.height > r.width * 1.2)) out.push('rear panel: the XB7 drawing is not a tall panel');
+  if (!b || b.getAttribute('aria-hidden') !== 'true' || b.querySelector('[tabindex], .sp-hot, button, a') || b.closest('[tabindex]')) out.push('rear panel: the pairing button is not a passive drawing');
+  if (s.querySelectorAll('.port.eth').length !== 4 || s.querySelectorAll('.port.tel').length !== 2 || !s.querySelector('.port.pwr') || !s.querySelector('.port.eth.mg')) out.push('rear panel: XB7 ports missing');
+  const t = s.textContent.toLowerCase();
+  if (/press|reset|wps|push/.test(t)) out.push('rear panel: text suggests a control');
+  return out;
+}"""
 JS_ANIM = """() => [...document.querySelectorAll('#flow .pulse')].map((e) => getComputedStyle(e)).map((c) => [c.animationName, c.animationPlayState])"""
 JS_HIDE = """(h) => { Object.defineProperty(document, 'hidden', { value: h, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }"""
 
@@ -192,6 +207,16 @@ def scene_checks(page, seen: list[str], scenario: str = "ok") -> None:
     page.wait_for_selector("#flow svg.sp", timeout=15000)
     seen.extend(page.evaluate(JS_SCENE))
     seen.extend(page.evaluate(JS_REAR))
+    tower = page.evaluate(JS_TOWER)
+    if scenario == "unknown":
+        if tower is not None:
+            seen.append("rear panel: an unknown model got the XB7 tower")
+    elif scenario == "first-poll":
+        pass  # no model reported yet: the generic panel is expected
+    elif tower is None:
+        seen.append("rear panel: the XB7 tower is not drawn")
+    else:
+        seen.extend(tower)
     if scenario == "unknown" and "Generic drawing" not in page.inner_text("#rearnote"):
         seen.append("rear panel: an unknown model does not get the generic layout")
     anim = page.evaluate(JS_ANIM)
@@ -309,6 +334,128 @@ def diagnosis_checks(page, seen: list[str], scenario: str) -> None:
         seen.append("diagnosis: page scrolls sideways")
 
 
+# the key-figures strip sits right under the status sentence, above the scene; the Network card
+# follows the scene; no part of either sticks out or overlaps
+JS_NET_LAYOUT = """() => {
+  const out = [], r = (e) => e.getBoundingClientRect(), $ = (i) => document.getElementById(i);
+  const cards = $('cards'), say = $('say'), flow = $('flow'), net = $('network');
+  if (!(r(say).bottom <= r(cards).top + 1 && r(cards).bottom <= r(flow).top + 1)) out.push('key figures are not between the status sentence and the scene');
+  if (!(r(flow).bottom <= r(net).top + 1)) out.push('the Network card is not below the scene');
+  const k = [...cards.children], w = window.innerWidth;
+  if (k.length < 5) out.push('key figures: only ' + k.length + ' cards');
+  const tops = new Set(k.map((c) => Math.round(r(c).top / 4)));
+  if (w >= 1000 && tops.size !== 1) out.push('key figures are not one row at ' + w + ' px (' + tops.size + ' rows)');
+  if (w <= 640) { const lefts = new Set(k.map((c) => Math.round(r(c).left))); if (lefts.size !== 2) out.push('key figures are not a 2-column grid on the phone (' + lefts.size + ' columns)'); }
+  for (let i = 0; i < k.length; i++) {
+    const a = r(k[i]);
+    if (k[i].scrollWidth > k[i].clientWidth + 1) out.push('key figure text sticks out: ' + k[i].querySelector('.t').textContent);
+    if (a.right > document.documentElement.clientWidth + 1) out.push('key figure beyond the window: ' + k[i].querySelector('.t').textContent);
+    for (let j = i + 1; j < k.length; j++) { const b = r(k[j]); if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) out.push('key figures overlap'); }
+  }
+  const rc = document.querySelector('.rear-card'), rb = r(rc), diag = r(document.querySelector('.dg-card'));
+  if (diag.top < r(net).bottom - 1) out.push('the Diagnosis card overlaps the Network card');
+  if (w > 900 && !rc.classList.contains('wide') && !(diag.right <= rb.left + 1)) out.push('Diagnosis and rear panel cards overlap');
+  if (w > 900 && !rc.classList.contains('wide') && !(r(net).right <= rb.left + 1)) out.push('Network and rear panel cards overlap side by side');
+  if (w <= 900 && !(r(net).bottom <= rb.top + 1)) out.push('Network and rear panel cards overlap when stacked');
+  const nb = r(net);
+  for (const e of net.querySelectorAll('.nrow, .nsec, .nh, .nmode, .hide-btn, .addr, .cp')) {
+    const b = r(e);
+    if (b.width && (b.right > nb.right + 1 || b.left < nb.left - 1)) out.push('Network card: ' + e.className + ' sticks out');
+  }
+  for (const e of net.querySelectorAll('.nrow')) {
+    const kids = [...e.children].map(r);
+    for (let i = 0; i < kids.length; i++) for (let j = i + 1; j < kids.length; j++) { const a = kids[i], b = kids[j];
+      if (a.width && b.width && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) out.push('Network card: a row overlaps itself'); }
+  }
+  return out.slice(0, 6);
+}"""
+JS_ADDR_TEXT = """() => [...document.querySelectorAll('#cards .addr:not(.plain), #network .addr:not(.plain)')].map((e) => e.textContent)"""
+# the demo's addresses in full (a mask keeps the first two groups: 2001:db8:•••• is fine)
+DOC_ADDR = (
+    "203.0.113",
+    "198.51.100",
+    "2001:db8:100",
+    "2001:db8:abcd",
+    "2001:db8:53",
+    "192.0.2.",
+    "fe80::",
+)
+
+
+def network_checks(page, seen: list[str], scenario: str = "ok") -> None:
+    """Key figures + the Network card: layout, masked by default, the switch, copy, System table."""
+    if scenario == "first-poll":
+        return
+    page.evaluate("localStorage.removeItem('rdkb.hideaddr'); location.hash = '#overview'")
+    page.reload(wait_until="networkidle")
+    page.wait_for_selector("#cards .card", timeout=15000)
+    page.wait_for_timeout(500)
+    seen.extend(page.evaluate(JS_NET_LAYOUT))
+    if scenario in ("outage", "unknown"):
+        return
+    if not page.locator("#network .addr").count():
+        seen.append("Network card: no addresses")
+        return
+    shown = page.evaluate(JS_ADDR_TEXT)
+    if any(any(d in t for d in DOC_ADDR) for t in shown) or not all("\u2022" in t for t in shown):
+        seen.append(f"addresses are not masked by default: {shown[:3]}")
+    if not page.locator("#cards .card .ip .addr").count() or "details" not in page.inner_text(
+        "#cards"
+    ):
+        seen.append("the Internet key figure has no masked address + details link")
+    body = page.inner_text("#network") + page.inner_text("#cards")
+    if any(d in body for d in DOC_ADDR):
+        seen.append("an address is visible in the page text while hidden")
+    if scenario == "router" and "Your side" not in body:
+        seen.append("router mode: no LAN section")
+    if scenario != "router" and "Your side" in body:
+        seen.append("bridge mode: LAN section shown")
+    # click one address: only that one shows
+    first = page.locator("#network .addr").first
+    first.click()
+    if "\u2022" in first.inner_text():
+        seen.append("clicking an address did not reveal it")
+    first.press("Enter")
+    if "\u2022" not in first.inner_text():
+        seen.append("Enter on a revealed address did not hide it again")
+    # the switch: everything shows, and it is remembered
+    page.click("#nethead .hide-btn")
+    page.wait_for_timeout(200)
+    if any("\u2022" in t for t in page.evaluate(JS_ADDR_TEXT)):
+        seen.append("the switch did not show the addresses")
+    if page.evaluate("localStorage.getItem('rdkb.hideaddr')") != "0":
+        seen.append("the switch is not remembered")
+    seen.extend(page.evaluate(JS_NET_LAYOUT))
+    page.reload(wait_until="networkidle")
+    page.wait_for_selector("#network .addr", timeout=15000)
+    if any("\u2022" in t for t in page.evaluate(JS_ADDR_TEXT)):
+        seen.append("the shown state did not survive a reload")
+    page.click("#nethead .hide-btn")  # back to hidden
+    page.click("#network .cp >> nth=0")
+    page.wait_for_timeout(200)
+    if not page.locator("#network .cp .sr", has_text="Cop").count():
+        seen.append("a copy button gave no feedback")
+    # the Internet key figure jumps to the card
+    page.evaluate("window.scrollTo(0, 0)")
+    page.click("#cards .linkbtn")
+    page.wait_for_timeout(700)
+    top = page.evaluate("document.getElementById('network').getBoundingClientRect().top")
+    if not -2 <= top < 200:
+        seen.append(f"'details' did not scroll to the Network card (top {top})")
+    # System tab: the full table, hidden too, no sideways scroll
+    page.evaluate("location.hash = '#system'")
+    page.wait_for_timeout(300)
+    if not page.locator("#system .nettable .addr").count():
+        seen.append("System tab: no address table")
+    elif any(
+        any(d in t for d in DOC_ADDR) for t in page.locator("#system .addr").all_inner_texts()
+    ):
+        seen.append("System tab: an address is visible while hidden")
+    if page.evaluate(JS_SIDEWAYS):
+        seen.append("System tab scrolls sideways")
+    page.evaluate("location.hash = '#overview'")
+
+
 def scenario_checks(url: str, scenario: str) -> list[str]:
     """The Overview of one demo scenario at desktop and phone width: the scene must draw cleanly."""
     problems: list[str] = []
@@ -329,6 +476,7 @@ def scenario_checks(url: str, scenario: str) -> list[str]:
             page.wait_for_timeout(400)
             scene_checks(page, seen, scenario)
             diagnosis_checks(page, seen, scenario)
+            network_checks(page, seen, scenario)
             if page.evaluate(JS_SIDEWAYS):
                 seen.append("page scrolls sideways")
             problems += [f"{scenario} {width}px {scheme}: {x}" for x in seen]
@@ -348,6 +496,7 @@ def overview_checks(page, seen: list[str]) -> None:
         seen.append("Overview: spectrum has fewer than 10 bars")
     seen.extend("Overview: " + x for x in page.evaluate(JS_OV_OVERLAP))
     scene_checks(page, seen)
+    network_checks(page, seen)
     if page.locator("#timeline svg").count() != 1:
         seen.append("Overview: no timeline")
     if page.evaluate(JS_SIDEWAYS):

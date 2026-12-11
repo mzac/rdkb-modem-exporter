@@ -149,7 +149,7 @@ All settings are environment variables. Only `MODEM_PASSWORD` (or `MODEM_PASSWOR
 | `STALE_AFTER` | max(3 x `POLL_INTERVAL`, 600) | Seconds after which the last snapshot is no longer exported |
 | `LISTEN_ADDR` | `0.0.0.0` | HTTP bind address |
 | `LISTEN_PORT` | `8080` | HTTP port |
-| `EXPOSE_WAN_IP` | `true` | Include the WAN IP in the API, MQTT and events (never in metrics) |
+| `EXPOSE_WAN_IP` | `true` | Show public addresses: the WAN IPv4 / IPv6, gateways, DNS, delegated prefix and link-local addresses in the API (`modem.network`), the UI, MQTT and events. `false` keeps none of them (states and lease countdowns stay). Never in metrics. The UI also masks addresses by default (see Network card) |
 | `LOG_LEVEL` / `LOG_FORMAT` | `INFO` / `text` | `text` or `json` |
 | `EXTENDED_STATS` | `true` | Read a few more read-only pages (connection status, hardware, LAN) from a queue: at most one extra request per poll cycle, never logs in, never fails a poll. Set `false` for the stats page only |
 | `EXTENDED_INTERVAL` | `600` | Seconds between reads of the same extended page (300 to 86400) |
@@ -361,6 +361,17 @@ channel that lost lock, a red link under the modem means the exporter cannot rea
 | ![Channels](docs/images/channels.png) | ![History](docs/images/history.png) |
 | ![Events](docs/images/events.png) | ![Signal levels](docs/images/signal-levels.png) |
 
+The **Network card** (right under the signal path) lists what the modem says about its addresses:
+IPv4 and IPv6 with gateway, DNS, DHCP state and lease countdowns, the bridge / router badge, and, in
+router mode, the LAN gateway and DHCP server. Addresses are **masked by default** (`203.0.•••.••`) so
+a screenshot is safe: click or press Enter on one to show it, or use the "Addresses hidden" switch
+(remembered in this browser). The copy buttons copy the real value. The System tab has the full table
+and `GET /api/v1/current` carries it as `modem.network` (the WAN netmask is not shown by any page of
+the firmware tested, so `subnet_mask` is always `null`; the LAN DHCP pool is on a page the exporter
+does not read, `dhcp_pool` is `null`). `EXPOSE_WAN_IP=false` removes the public addresses everywhere.
+
+![Network card (demo addresses, shown with the switch on; the default is masked)](docs/images/network.png)
+
 The Diagnosis card on a modem with a few planted faults (demo `--scenario degraded`): possible causes
 in order, what to check, the evidence, the checklist for the ISP, and the part of the signal path the
 open finding refers to.
@@ -374,7 +385,8 @@ open finding refers to.
 * Traffic to the modem is plain HTTP by default because that is what the gateway serves on the LAN.
 * The admin password is read from the environment or a file and never logged, stored, or exposed.
 * Never stored or exported: serial numbers, MAC addresses, Wi-Fi names or keys. The WAN IP is in the
-  API, MQTT and events only while `EXPOSE_WAN_IP=true` (and never a metric).
+  API, MQTT and events only while `EXPOSE_WAN_IP=true` (and never a metric); the web UI also masks
+  them until you click one.
 * The container runs as a non-root user with a read-only root filesystem. Images and charts carry
   build provenance attestations: `gh attestation verify oci://ghcr.io/mzac/rdkb-modem-exporter:2.1.0 --owner mzac`.
 

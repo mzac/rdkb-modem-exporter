@@ -147,6 +147,14 @@ def main() -> int:
                     f = out / "rear-panel.png"
                     page.locator("#h-rear").locator("xpath=..").screenshot(path=str(f))
                     written.append(f)
+                    # the Network card with the addresses shown (the demo's are documentation ranges)
+                    page.click("#nethead .hide-btn")
+                    page.wait_for_timeout(300)
+                    f = out / "network.png"
+                    page.locator("#network").screenshot(path=str(f))
+                    written.append(f)
+                    page.click("#nethead .hide-btn")  # masked again, the default
+                    page.wait_for_timeout(300)
                     page.set_viewport_size({"width": 1280, "height": 640})
                     page.wait_for_timeout(400)
                     f = out / "social.png"

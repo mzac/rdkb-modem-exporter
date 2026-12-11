@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from urllib.parse import parse_qs, urlsplit
 
-from rdkb_modem_exporter import __version__, api, diagnosis, metrics
+from rdkb_modem_exporter import __version__, api, diagnosis, metrics, network
 from rdkb_modem_exporter import thresholds as th
 from rdkb_modem_exporter.auth import REALM, Authenticator
 from rdkb_modem_exporter.config import Config
@@ -278,7 +278,18 @@ class Handler(BaseHTTPRequestHandler):
                 except sqlite3.Error:
                     log.debug("history read failed", exc_info=True)
             doc = api.build_current(v.snapshot, now, cfg.stale_after, windows, deltas)
-            doc["extended"] = v.extended
+            ext = dict(v.extended)
+            cs = ext.get("connection_status")
+            if isinstance(doc.get("modem"), dict):
+                info = v.snapshot.info
+                if not cfg.expose_wan_ip:
+                    doc["modem"]["wan_ipv4"] = None
+                doc["modem"]["network"] = network.build(
+                    info.network, cs, info.bridge_mode, cfg.expose_wan_ip
+                )
+            if cs:  # the addresses live in modem.network only
+                ext["connection_status"] = {k: x for k, x in cs.items() if k not in ("lan", "wan")}
+            doc["extended"] = ext
             doc["pages"] = v.pages
             return self._json(200, doc, head)
         if path == "/api/v1/diagnosis":
