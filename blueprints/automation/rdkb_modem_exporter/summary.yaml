@@ -1,0 +1,116 @@
+blueprint:
+  name: Cable modem - Daily or weekly signal summary
+  description: >-
+    Sends a short summary of the cable modem's signal at a set time, on the days you choose.
+    Pick every day for a daily summary or one day for a weekly one.
+  domain: automation
+  author: mzac
+  source_url: https://github.com/mzac/rdkb-modem-exporter/blob/main/blueprints/automation/rdkb_modem_exporter/summary.yaml
+  input:
+    quality:
+      name: Signal quality sensor
+      description: "Entity: **Signal Quality** (sensor) of the cable modem device."
+      selector:
+        entity:
+          filter:
+            - integration: mqtt
+              domain: sensor
+    snr_min:
+      name: DS SNR Min
+      description: "Entity: **DS SNR Min** (sensor)."
+      selector:
+        entity:
+          filter:
+            - integration: mqtt
+              domain: sensor
+    ds_power_avg:
+      name: DS Power Avg
+      description: "Entity: **DS Power Avg** (sensor)."
+      selector:
+        entity:
+          filter:
+            - integration: mqtt
+              domain: sensor
+    us_power_max:
+      name: US Power Max
+      description: "Entity: **US Power Max** (sensor)."
+      selector:
+        entity:
+          filter:
+            - integration: mqtt
+              domain: sensor
+    uncorrectable:
+      name: Uncorrectable codewords (1 h)
+      description: "Entity: **Uncorrectable Codewords (1 h)** (sensor)."
+      selector:
+        entity:
+          filter:
+            - integration: mqtt
+              domain: sensor
+    uptime:
+      name: Uptime
+      description: "Entity: **Uptime** (sensor, in seconds)."
+      selector:
+        entity:
+          filter:
+            - integration: mqtt
+              domain: sensor
+    at:
+      name: Time of day
+      default: "08:00:00"
+      selector:
+        time:
+    days:
+      name: Days
+      default: [mon, tue, wed, thu, fri, sat, sun]
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: Monday
+              value: mon
+            - label: Tuesday
+              value: tue
+            - label: Wednesday
+              value: wed
+            - label: Thursday
+              value: thu
+            - label: Friday
+              value: fri
+            - label: Saturday
+              value: sat
+            - label: Sunday
+              value: sun
+    notify:
+      name: Notification
+      description: The action(s) that deliver the message. In them you can use {{ title }} and {{ message }}.
+      selector:
+        action:
+
+mode: single
+
+variables:
+  quality: !input quality
+  snr_min: !input snr_min
+  ds_power_avg: !input ds_power_avg
+  us_power_max: !input us_power_max
+  uncorrectable: !input uncorrectable
+  uptime: !input uptime
+
+triggers:
+  - trigger: time
+    at: !input at
+
+conditions:
+  - condition: time
+    weekday: !input days
+
+actions:
+  - variables:
+      title: Cable modem summary
+      message: >-
+        Signal {{ states(quality) }}. DS SNR min {{ states(snr_min) }} dB, DS power avg
+        {{ states(ds_power_avg) }} dBmV, US power max {{ states(us_power_max) }} dBmV.
+        Uncorrectable codewords in the last hour: {{ states(uncorrectable) }}.
+        Up for {{ (states(uptime) | int(0) // 86400) }} days.
+  - sequence: !input notify

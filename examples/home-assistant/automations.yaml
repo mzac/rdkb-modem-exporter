@@ -1,0 +1,69 @@
+# Plain automations (no blueprint). Paste into automations.yaml or the YAML editor of a new
+# automation. Entity ids are generic ("cable_modem" prefix): use your own device's ids.
+# `notify.notify` is the default notification service; use your phone's `notify.mobile_app_...`.
+
+- alias: Cable modem - Internet down for 5 minutes
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.cable_modem_internet
+      to: "off"
+      for: "00:05:00"
+  actions:
+    - action: notify.notify
+      data:
+        title: Internet is down
+        message: The cable modem has reported no Internet connection for 5 minutes.
+
+- alias: Cable modem - restarted
+  triggers:
+    - trigger: state
+      entity_id: sensor.cable_modem_last_restart
+  conditions:
+    - condition: template
+      value_template: >-
+        {{ trigger.from_state.state not in ['unknown', 'unavailable']
+           and trigger.to_state.state not in ['unknown', 'unavailable'] }}
+  actions:
+    - action: notify.notify
+      data:
+        title: Cable modem restarted
+        message: "Restarted at {{ states('sensor.cable_modem_last_restart') }}."
+
+- alias: Cable modem - signal bad for 15 minutes
+  triggers:
+    - trigger: state
+      entity_id: sensor.cable_modem_signal_quality
+      to: bad
+      for: "00:15:00"
+  actions:
+    - action: notify.notify
+      data:
+        title: Cable modem signal is bad
+        message: >-
+          DS SNR min {{ states('sensor.cable_modem_ds_snr_min') }} dB,
+          US power max {{ states('sensor.cable_modem_us_power_max') }} dBmV.
+
+- alias: Cable modem - lost packets
+  triggers:
+    - trigger: numeric_state
+      entity_id: sensor.cable_modem_uncorrectable_codewords_1_h
+      above: 1000
+  actions:
+    - action: notify.notify
+      data:
+        title: Cable modem is losing packets
+        message: >-
+          {{ states('sensor.cable_modem_uncorrectable_codewords_1_h') }} uncorrectable codewords
+          in the last hour.
+
+- alias: Cable modem - not registered
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.cable_modem_registered
+      to: "off"
+      for: "00:05:00"
+  actions:
+    - action: notify.notify
+      data:
+        title: Cable modem is not registered
+        message: The modem has not completed its registration on the cable network.

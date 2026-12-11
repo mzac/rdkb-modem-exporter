@@ -1,0 +1,85 @@
+blueprint:
+  name: Cable modem - Internet down (and recovered)
+  description: >-
+    Notifies when the cable modem has reported "Internet down" for a number of minutes, and
+    optionally when it is back. Short blips are ignored. When the exporter or the modem stops
+    answering the sensor becomes unavailable, which does not count as down: use the
+    "lost lock / not registered" blueprint or the Modem Reachable sensor for that.
+  domain: automation
+  author: mzac
+  source_url: https://github.com/mzac/rdkb-modem-exporter/blob/main/blueprints/automation/rdkb_modem_exporter/internet_down.yaml
+  input:
+    internet:
+      name: Internet sensor
+      description: "Entity: **Internet** (binary sensor) of the cable modem device."
+      selector:
+        entity:
+          filter:
+            - integration: mqtt
+              domain: binary_sensor
+              device_class: connectivity
+    down_for:
+      name: Down for
+      description: How long the Internet must be down before you are told.
+      default:
+        minutes: 5
+      selector:
+        duration:
+    notify_recovered:
+      name: Tell me when it is back
+      default: true
+      selector:
+        boolean:
+    notify:
+      name: Notification
+      description: >-
+        The action(s) that deliver the message, for example a notify action of your phone. In them
+        you can use {{ title }} and {{ message }}.
+      selector:
+        action:
+
+mode: single
+max_exceeded: silent
+
+variables:
+  down_for: !input down_for
+  notify_recovered: !input notify_recovered
+  need_s: "{{ down_for.get('hours', 0) * 3600 + down_for.get('minutes', 0) * 60 + down_for.get('seconds', 0) }}"
+
+triggers:
+  - trigger: state
+    id: down
+    entity_id: !input internet
+    to: "off"
+    for: !input down_for
+  - trigger: state
+    id: back
+    entity_id: !input internet
+    from: "off"
+    to: "on"
+
+conditions:
+  - condition: or
+    conditions:
+      - condition: trigger
+        id: down
+      - condition: and
+        conditions:
+          - condition: trigger
+            id: back
+          - condition: template
+            value_template: "{{ notify_recovered }}"
+          # only when the outage was long enough to have been reported
+          - condition: template
+            value_template: >-
+              {{ (as_timestamp(now()) - as_timestamp(trigger.from_state.last_changed)) >= (need_s | int(0)) }}
+
+actions:
+  - variables:
+      title: >-
+        {{ 'Internet is down' if trigger.id == 'down' else 'Internet is back' }}
+      message: >-
+        {% if trigger.id == 'down' %}The cable modem has reported no Internet connection for
+        {{ need_s | int(0) // 60 }} min.{% else %}The cable modem reports the Internet connection
+        again after {{ ((as_timestamp(now()) - as_timestamp(trigger.from_state.last_changed)) // 60) | int }} min.{% endif %}
+  - sequence: !input notify

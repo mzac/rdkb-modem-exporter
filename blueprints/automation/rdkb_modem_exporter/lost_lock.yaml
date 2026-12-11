@@ -1,0 +1,101 @@
+blueprint:
+  name: Cable modem - Lost lock or not registered
+  description: >-
+    Notifies when the cable modem is not registered on the cable network, or when fewer channels
+    are locked than it has, for a number of minutes. Short losses while the modem restarts are
+    ignored by the delay.
+  domain: automation
+  author: mzac
+  source_url: https://github.com/mzac/rdkb-modem-exporter/blob/main/blueprints/automation/rdkb_modem_exporter/lost_lock.yaml
+  input:
+    registered:
+      name: Registered sensor
+      description: "Entity: **Registered** (binary sensor) of the cable modem device."
+      selector:
+        entity:
+          filter:
+            - integration: mqtt
+              domain: binary_sensor
+    ds_locked:
+      name: DS channels locked
+      description: "Entity: **DS Channels Locked** (sensor)."
+      selector:
+        entity:
+          filter:
+            - integration: mqtt
+              domain: sensor
+    ds_total:
+      name: DS channels
+      description: "Entity: **DS Channels** (sensor)."
+      selector:
+        entity:
+          filter:
+            - integration: mqtt
+              domain: sensor
+    us_locked:
+      name: US channels locked
+      description: "Entity: **US Channels Locked** (sensor)."
+      selector:
+        entity:
+          filter:
+            - integration: mqtt
+              domain: sensor
+    us_total:
+      name: US channels
+      description: "Entity: **US Channels** (sensor)."
+      selector:
+        entity:
+          filter:
+            - integration: mqtt
+              domain: sensor
+    wait:
+      name: For at least
+      default:
+        minutes: 5
+      selector:
+        duration:
+    notify:
+      name: Notification
+      description: The action(s) that deliver the message. In them you can use {{ title }} and {{ message }}.
+      selector:
+        action:
+
+mode: single
+max_exceeded: silent
+
+trigger_variables:
+  ds_locked: !input ds_locked
+  ds_total: !input ds_total
+  us_locked: !input us_locked
+  us_total: !input us_total
+
+variables:
+  ds_locked: !input ds_locked
+  ds_total: !input ds_total
+  us_locked: !input us_locked
+  us_total: !input us_total
+
+triggers:
+  - trigger: state
+    id: unregistered
+    entity_id: !input registered
+    to: "off"
+    for: !input wait
+  - trigger: template
+    id: lost_lock
+    value_template: >-
+      {{ states(ds_total) | is_number and states(ds_locked) | is_number
+         and states(us_total) | is_number and states(us_locked) | is_number
+         and (states(ds_locked) | int < states(ds_total) | int
+              or states(us_locked) | int < states(us_total) | int) }}
+    for: !input wait
+
+actions:
+  - variables:
+      title: >-
+        {{ 'Cable modem is not registered' if trigger.id == 'unregistered' else 'Cable modem lost channel lock' }}
+      message: >-
+        {% if trigger.id == 'unregistered' %}The modem has not completed its registration on the cable network.
+        {% else %}Downstream {{ states(ds_locked) }} of {{ states(ds_total) }} channels locked,
+        upstream {{ states(us_locked) }} of {{ states(us_total) }}.{% endif %}
+  - sequence: !input notify

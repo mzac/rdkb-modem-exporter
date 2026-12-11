@@ -60,6 +60,40 @@ Per-channel sensors (`helix_modem_ds<id>_snr`, `helix_modem_ds<id>_power`,
 channels in page order + every upstream channel; `all`; `none`. Sensors of channels that disappear
 are removed from Home Assistant.
 
+## Blueprints
+
+Automation blueprints for the common alerts live in
+[`blueprints/automation/rdkb_modem_exporter/`](../blueprints/automation/rdkb_modem_exporter). Import
+one, then pick the modem's entities (the pickers only list MQTT entities; each input says which
+entity by its default name) and what should deliver the message: the *Notification* input takes any
+action (for example your phone's notify action) and the message is available there as `{{ message }}`
+with `{{ title }}`.
+
+| Blueprint | Import |
+|---|---|
+| Internet down (and recovered) | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Finternet_down.yaml) |
+| Modem restarted | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Fmodem_restarted.yaml) |
+| Signal quality degraded or critical | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Fsignal_quality.yaml) |
+| Burst of uncorrectable errors | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Funcorrectable_burst.yaml) |
+| Lost lock or not registered | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Flost_lock.yaml) |
+| Daily or weekly summary | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Fsummary.yaml) |
+
+| Blueprint | What it does |
+|---|---|
+| `internet_down.yaml` | Internet down for N minutes, optionally "back" (short blips are not reported) |
+| `modem_restarted.yaml` | The **Last Restart** time changed |
+| `signal_quality.yaml` | **Signal Quality** marginal or bad for N minutes, optionally good again, with the numbers |
+| `uncorrectable_burst.yaml` | More than N uncorrectable codewords in the last hour (needs history on) |
+| `lost_lock.yaml` | Not **Registered**, or fewer channels locked than present, for N minutes |
+| `summary.yaml` | A daily or weekly summary at a time you choose |
+
+Examples to copy: [`examples/home-assistant/dashboard.yaml`](../examples/home-assistant/dashboard.yaml)
+(entities, gauge and history-graph cards using the same reference bands as the UI) and
+[`automations.yaml`](../examples/home-assistant/automations.yaml) (the same alerts without blueprints).
+Their entity ids use the generic prefix `cable_modem`; replace it with your device's.
+
+The exporter's [Diagnosis](diagnosis.md) is not published to Home Assistant.
+
 ## Upgrading from 1.x
 
 Nothing to do: entities, entity ids and history are kept. What you will notice:
