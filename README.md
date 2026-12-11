@@ -11,6 +11,8 @@ Arris-CommScope). It logs in to the gateway's local admin page, reads the DOCSIS
 (power, SNR/MER, lock state, codeword errors) and serves them as Prometheus metrics, a JSON API,
 a small web UI with history charts, and Home Assistant MQTT discovery.
 
+![Overview: the signal path from the provider through the modem to your network, and from the exporter to its outputs](docs/images/overview-dark.png)
+
 Formerly **`helix_modem_stats`** (1.x, Home Assistant only). The old repository name redirects
 here. 1.x never published an image, so there is nothing to deprecate; Home Assistant entities
 keep their ids and history. Upgrading: [docs/upgrading.md](docs/upgrading.md).
@@ -21,49 +23,62 @@ keep their ids and history. Upgrading: [docs/upgrading.md](docs/upgrading.md).
 * Home Assistant via MQTT discovery, compatible with 1.x entities.
 * Helm chart (OCI), kustomize manifests, Docker Compose. Images for amd64 and arm64.
 
-## Supported hardware
+## Screenshots
 
-| Gateway | ISPs | Status |
-|---|---|---|
-| **XB7: Technicolor CGM4331COM**, firmware Prod_24.2_PD, bridge mode | Videotron Helix | **Tested** on a real device (fixture in `tests/fixtures/real/`) |
-| XB7: CommScope TG4482A | Xfinity xFi, Rogers Ignite, Cox Panoramic, Shaw BlueCurve | Untested |
-| XB6: Arris TG3482G, Technicolor CGM4140COM | Xfinity, Rogers, Cox, Shaw | Untested |
-| XB8: Technicolor CGM4981COM | Xfinity, Rogers | Untested |
+Generated from synthetic demo data (`rdkb-modem-exporter demo`), not a real modem:
+`python scripts/screenshots.py` redraws them. Try the other states with
+`rdkb-modem-exporter demo --scenario degraded|outage|first-poll|router|unknown|ingress`.
 
-"Untested" means nobody has confirmed it yet: the parser is tolerant and the page layout is shared
-by RDK-B firmware, so it may well work. Please [send a sanitized capture](#contributing-a-fixture).
+The Overview draws the whole path as one live picture: one strand per channel in the cable (colour
+= health, thick = OFDM, moving dots = direction), the modem with lights taken from the data, the
+Ethernet ports, and where the readings go. A fault shows where it is: a red dashed strand is a
+channel that lost lock, a red link under the modem means the exporter cannot read it.
 
-Notes:
+| | |
+|---|---|
+| ![Overview, light](docs/images/overview-light.png) | ![Modem not answering](docs/images/overview-outage.png) |
+| ![Rear panel: the ports on the back, lit from the data](docs/images/rear-panel.png) | ![Phone](docs/images/phone.png) |
+| ![Channels](docs/images/channels.png) | ![History](docs/images/history.png) |
+| ![Events](docs/images/events.png) | ![Signal levels](docs/images/signal-levels.png) |
 
-* The default address is `http://10.0.0.1` (the gateway's admin page).
-* Some ISPs lock or hide the admin UI. If `/network_setup.jst` is not reachable, this exporter
-  cannot help.
-* **Bridge mode** (the tested setup) still exposes the page; router mode may differ.
-* On CGM4331COM Prod_24.2_PD the error table repeats the last OFDM channel's counters in the
-  **primary channel's** column, so the primary channel (16 there) has **no codeword counters**
-  (`n/a`); the parser detects this and says so in its notes.
-* The codeword counters are 32-bit and wrap about once a day on a busy channel; the exporter
-  handles the wrap (see [docs/metrics.md](docs/metrics.md)).
+The **Network card** (right under the signal path) lists what the modem says about its addresses:
+IPv4 and IPv6 with gateway, DNS, DHCP state and lease countdowns, the bridge / router badge, and, in
+router mode, the LAN gateway and DHCP server. Addresses are **masked by default** (`203.0.•••.••`) so
+a screenshot is safe: click or press Enter on one to show it, or use the "Addresses hidden" switch
+(remembered in this browser). The copy buttons copy the real value. The System tab has the full table
+and `GET /api/v1/current` carries it as `modem.network` (the WAN netmask is not shown by any page of
+the firmware tested, so `subnet_mask` is always `null`; the LAN DHCP pool is on a page the exporter
+does not read, `dhcp_pool` is `null`). `EXPOSE_WAN_IP=false` removes the public addresses everywhere.
 
-## Being gentle with your modem
+![Network card (demo addresses, shown with the switch on; the default is masked)](docs/images/network.png)
 
-These gateways have small CPUs and serve their admin page slowly (4-5 s). The exporter is the
-only thing that talks to the modem, and it does so conservatively:
+The Diagnosis card on a modem with a few planted faults (demo `--scenario degraded`): possible causes
+in order, what to check, the evidence, the checklist for the ISP, and the part of the signal path the
+open finding refers to.
 
-* One poll every `POLL_INTERVAL` seconds (default 120, **minimum 60**, +/- `POLL_JITTER` %).
-* One request at a time, `MODEM_REQUEST_GAP` (1 s) apart. Per poll: at most 1 login and 2 page loads.
-* The admin session is **reused** (`MODEM_SESSION_MODE=reuse`): normally one login per run. A new
-  login is made only when the modem dropped the session, and **never more often than
-  `MODEM_LOGIN_MIN_INTERVAL`** (300 s); until then the poll reports `session_expired` and waits.
-* Failed polls back off exponentially up to `MODEM_BACKOFF_MAX` (900 s); after
-  `MODEM_BREAKER_THRESHOLD` (3) failures in a row it polls only at that slow rate until the modem
-  answers. A rejected password backs off 5, 10, 20, 40, then 60 min: repeated bad logins can lock
-  the account.
-* Timeouts: 5 s to connect, 30 s to read. The session is logged out on shutdown.
-* Nothing in the UI, API or `/metrics` triggers a request to the modem.
+![Diagnosis: findings with possible causes, what to check and an ISP checklist](docs/images/diagnosis-degraded.png)
 
-`MODEM_SESSION_MODE=per_poll` logs in and out every poll: it frees the admin page for your browser
-between polls but costs a login each time.
+## Home Assistant
+
+Set `MQTT_HOST` (plus `MQTT_USERNAME` / `MQTT_PASSWORD` if your broker needs them). The exporter
+publishes MQTT discovery; a device appears with the summary sensors, per-channel sensors and a
+*Modem Reachable* binary sensor. Upgrading from 1.x keeps every entity and its history.
+Entity list, examples and upgrade notes: [docs/home-assistant.md](docs/home-assistant.md).
+
+**Blueprints** (notify when the Internet is down, the modem restarts, the signal turns bad, packets
+are lost, lock or registration is lost, plus a daily or weekly summary). Pick your entities and the
+notification of your choice in Home Assistant:
+
+| Blueprint | Import |
+|---|---|
+| Internet down (and recovered) | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Finternet_down.yaml) |
+| Modem restarted | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Fmodem_restarted.yaml) |
+| Signal quality degraded or critical | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Fsignal_quality.yaml) |
+| Burst of uncorrectable errors | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Funcorrectable_burst.yaml) |
+| Lost lock or not registered | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Flost_lock.yaml) |
+| Daily or weekly summary | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Fsummary.yaml) |
+
+An example dashboard and plain automations are in [examples/home-assistant](examples/home-assistant).
 
 ## Quick start
 
@@ -126,6 +141,50 @@ kustomization if you use the Prometheus or VictoriaMetrics operator.
 Subcommands: `serve` (default), `once [--pretty] [--html FILE]` (one poll, JSON to stdout; with
 `--html` it parses a saved page and never contacts the modem), `capture --out FILE`,
 `healthcheck`, `version`.
+
+## Supported hardware
+
+| Gateway | ISPs | Status |
+|---|---|---|
+| **XB7: Technicolor CGM4331COM**, firmware Prod_24.2_PD, bridge mode | Videotron Helix | **Tested** on a real device (fixture in `tests/fixtures/real/`) |
+| XB7: CommScope TG4482A | Xfinity xFi, Rogers Ignite, Cox Panoramic, Shaw BlueCurve | Untested |
+| XB6: Arris TG3482G, Technicolor CGM4140COM | Xfinity, Rogers, Cox, Shaw | Untested |
+| XB8: Technicolor CGM4981COM | Xfinity, Rogers | Untested |
+
+"Untested" means nobody has confirmed it yet: the parser is tolerant and the page layout is shared
+by RDK-B firmware, so it may well work. Please [send a sanitized capture](#contributing-a-fixture).
+
+Notes:
+
+* The default address is `http://10.0.0.1` (the gateway's admin page).
+* Some ISPs lock or hide the admin UI. If `/network_setup.jst` is not reachable, this exporter
+  cannot help.
+* **Bridge mode** (the tested setup) still exposes the page; router mode may differ.
+* On CGM4331COM Prod_24.2_PD the error table repeats the last OFDM channel's counters in the
+  **primary channel's** column, so the primary channel (16 there) has **no codeword counters**
+  (`n/a`); the parser detects this and says so in its notes.
+* The codeword counters are 32-bit and wrap about once a day on a busy channel; the exporter
+  handles the wrap (see [docs/metrics.md](docs/metrics.md)).
+
+## Being gentle with your modem
+
+These gateways have small CPUs and serve their admin page slowly (4-5 s). The exporter is the
+only thing that talks to the modem, and it does so conservatively:
+
+* One poll every `POLL_INTERVAL` seconds (default 120, **minimum 60**, +/- `POLL_JITTER` %).
+* One request at a time, `MODEM_REQUEST_GAP` (1 s) apart. Per poll: at most 1 login and 2 page loads.
+* The admin session is **reused** (`MODEM_SESSION_MODE=reuse`): normally one login per run. A new
+  login is made only when the modem dropped the session, and **never more often than
+  `MODEM_LOGIN_MIN_INTERVAL`** (300 s); until then the poll reports `session_expired` and waits.
+* Failed polls back off exponentially up to `MODEM_BACKOFF_MAX` (900 s); after
+  `MODEM_BREAKER_THRESHOLD` (3) failures in a row it polls only at that slow rate until the modem
+  answers. A rejected password backs off 5, 10, 20, 40, then 60 min: repeated bad logins can lock
+  the account.
+* Timeouts: 5 s to connect, 30 s to read. The session is logged out on shutdown.
+* Nothing in the UI, API or `/metrics` triggers a request to the modem.
+
+`MODEM_SESSION_MODE=per_poll` logs in and out every poll: it frees the admin page for your browser
+between polls but costs a login each time.
 
 ## Configuration
 
@@ -258,28 +317,6 @@ Scraping more often than `POLL_INTERVAL` is harmless: `/metrics` never calls the
 | `rdkb_modem_internet_up`, `rdkb_modem_uptime_seconds` | As reported by the modem |
 | `rdkb_modem_scrape_errors_total{reason}`, `rdkb_modem_logins_total{result}` | Exporter health |
 
-## Home Assistant
-
-Set `MQTT_HOST` (plus `MQTT_USERNAME` / `MQTT_PASSWORD` if your broker needs them). The exporter
-publishes MQTT discovery; a device appears with the summary sensors, per-channel sensors and a
-*Modem Reachable* binary sensor. Upgrading from 1.x keeps every entity and its history.
-Entity list, examples and upgrade notes: [docs/home-assistant.md](docs/home-assistant.md).
-
-**Blueprints** (notify when the Internet is down, the modem restarts, the signal turns bad, packets
-are lost, lock or registration is lost, plus a daily or weekly summary). Pick your entities and the
-notification of your choice in Home Assistant:
-
-| Blueprint | Import |
-|---|---|
-| Internet down (and recovered) | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Finternet_down.yaml) |
-| Modem restarted | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Fmodem_restarted.yaml) |
-| Signal quality degraded or critical | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Fsignal_quality.yaml) |
-| Burst of uncorrectable errors | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Funcorrectable_burst.yaml) |
-| Lost lock or not registered | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Flost_lock.yaml) |
-| Daily or weekly summary | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Fsummary.yaml) |
-
-An example dashboard and plain automations are in [examples/home-assistant](examples/home-assistant).
-
 ## Diagnosis
 
 The Overview has a **Diagnosis** card. When all is well it says "No problems found"; otherwise each
@@ -340,43 +377,6 @@ allow-list: every form value whose label is not a known-safe field, input and te
 scripts, comments, MACs, public IPv4/IPv6 addresses. It aborts if your password is still in the
 output. **Read the file before sharing it**, then open a *New modem* issue with it and your model,
 firmware and ISP. Details: [docs/fixtures.md](docs/fixtures.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Screenshots
-
-Generated from synthetic demo data (`rdkb-modem-exporter demo`), not a real modem:
-`python scripts/screenshots.py` redraws them. Try the other states with
-`rdkb-modem-exporter demo --scenario degraded|outage|first-poll|router|unknown|ingress`.
-
-![Overview: the signal path from the provider through the modem to your network, and from the exporter to its outputs](docs/images/overview-dark.png)
-
-The Overview draws the whole path as one live picture: one strand per channel in the cable (colour
-= health, thick = OFDM, moving dots = direction), the modem with lights taken from the data, the
-Ethernet ports, and where the readings go. A fault shows where it is: a red dashed strand is a
-channel that lost lock, a red link under the modem means the exporter cannot read it.
-
-| | |
-|---|---|
-| ![Overview, light](docs/images/overview-light.png) | ![Modem not answering](docs/images/overview-outage.png) |
-| ![Rear panel: the ports on the back, lit from the data](docs/images/rear-panel.png) | ![Phone](docs/images/phone.png) |
-| ![Channels](docs/images/channels.png) | ![History](docs/images/history.png) |
-| ![Events](docs/images/events.png) | ![Signal levels](docs/images/signal-levels.png) |
-
-The **Network card** (right under the signal path) lists what the modem says about its addresses:
-IPv4 and IPv6 with gateway, DNS, DHCP state and lease countdowns, the bridge / router badge, and, in
-router mode, the LAN gateway and DHCP server. Addresses are **masked by default** (`203.0.•••.••`) so
-a screenshot is safe: click or press Enter on one to show it, or use the "Addresses hidden" switch
-(remembered in this browser). The copy buttons copy the real value. The System tab has the full table
-and `GET /api/v1/current` carries it as `modem.network` (the WAN netmask is not shown by any page of
-the firmware tested, so `subnet_mask` is always `null`; the LAN DHCP pool is on a page the exporter
-does not read, `dhcp_pool` is `null`). `EXPOSE_WAN_IP=false` removes the public addresses everywhere.
-
-![Network card (demo addresses, shown with the switch on; the default is masked)](docs/images/network.png)
-
-The Diagnosis card on a modem with a few planted faults (demo `--scenario degraded`): possible causes
-in order, what to check, the evidence, the checklist for the ISP, and the part of the signal path the
-open finding refers to.
-
-![Diagnosis: findings with possible causes, what to check and an ISP checklist](docs/images/diagnosis-degraded.png)
 
 ## Security
 
