@@ -2,7 +2,7 @@
 
 All notable changes. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [2.1.0] - unreleased
+## [2.1.0] - 2026-12-11
 
 ### Added
 * **Optional web UI login**: `WEB_USERNAME` + `WEB_PASSWORD` (or `WEB_PASSWORD_FILE`) turn on HTTP
