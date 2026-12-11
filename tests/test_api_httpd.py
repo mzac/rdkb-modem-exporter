@@ -59,7 +59,7 @@ def get_json(srv, path):
 def test_status(served):
     srv, _ = served
     s, d = get_json(srv, "/api/v1/status")
-    assert s == 200 and d["version"] == "2.1.0"
+    assert s == 200 and d["version"] == "2.2.0"
     assert set(d) >= {"version", "now", "started", "config", "poller", "mqtt", "db"}
     assert d["poller"]["up"] is True and d["poller"]["scrapes"]["success"] == 3
     for k in ("backoff_seconds", "circuit_open", "consecutive_failures", "requests"):

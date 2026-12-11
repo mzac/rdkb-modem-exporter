@@ -80,6 +80,34 @@ notification of your choice in Home Assistant:
 
 An example dashboard and plain automations are in [examples/home-assistant](examples/home-assistant).
 
+## Home Assistant add-on
+
+[![Open your Home Assistant instance and show the add add-on repository dialog with this repository pre-filled.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fmzac%2Fha-addons)
+
+On Home Assistant OS or a Supervised install the exporter runs as an **add-on** from the
+[`mzac/ha-addons`](https://github.com/mzac/ha-addons) repository (same image,
+`ghcr.io/mzac/rdkb-modem-exporter`; amd64 and aarch64): click the badge, install *RDK-B Modem
+Exporter*, set the modem password and start it. What changes compared to plain Docker:
+
+* **Options** from the add-on's Configuration tab are mapped to the usual environment variables
+  (an environment variable that is also set always wins). The password is never logged.
+* **MQTT** needs no settings when the *Mosquitto broker* add-on (or any broker the Supervisor
+  knows) is installed: host, port and credentials come from the Supervisor. Without a broker the
+  exporter runs without Home Assistant entities and says so in the log; the options
+  `mqtt_host`, `mqtt_port`, `mqtt_username` and `mqtt_password` point it at an external broker.
+* **The web UI** is in the Home Assistant sidebar (ingress): Home Assistant does the login, so the
+  UI's own Basic login is not used there. The ingress port only answers the Supervisor's proxy
+  (`172.30.32.2`).
+* **History** lives in the add-on's `/data` and is part of Home Assistant backups (the add-on is
+  stopped for a backup, so the database is consistent).
+* **`/metrics`** (and `/healthz`) are on container port 8080, which Home Assistant does not
+  publish by default: enable it under the add-on's Network tab to scrape it with Prometheus.
+
+The image starts as root only to hand `/data` (owned by root in an add-on) to its service user
+(uid 10001) and then drops to it; Docker and Kubernetes users should keep running it as
+`10001:10001` (`--user`, `runAsUser`), as the examples do. Details: the add-on's
+[DOCS.md](https://github.com/mzac/ha-addons/blob/main/rdkb-modem-exporter/DOCS.md).
+
 ## Quick start
 
 ### Docker
@@ -90,7 +118,7 @@ MODEM_PASSWORD='your-admin-password'
 EOF
 chmod 600 modem.env
 docker run -d --name modem --restart unless-stopped --env-file modem.env \
-  -p 8080:8080 -v modem-data:/data --read-only --tmpfs /tmp --cap-drop ALL \
+  -p 8080:8080 -v modem-data:/data --read-only --tmpfs /tmp --cap-drop ALL --user 10001:10001 \
   ghcr.io/mzac/rdkb-modem-exporter:2
 ```
 
@@ -113,7 +141,7 @@ for the history.
 kubectl create namespace modem
 kubectl -n modem create secret generic modem-exporter \
   --from-literal=MODEM_PASSWORD='your-admin-password'
-helm install modem oci://ghcr.io/mzac/charts/rdkb-modem-exporter --version 2.1.0 \
+helm install modem oci://ghcr.io/mzac/charts/rdkb-modem-exporter --version 2.2.0 \
   -n modem --set existingSecret=modem-exporter
 ```
 
@@ -208,6 +236,10 @@ All settings are environment variables. Only `MODEM_PASSWORD` (or `MODEM_PASSWOR
 | `STALE_AFTER` | max(3 x `POLL_INTERVAL`, 600) | Seconds after which the last snapshot is no longer exported |
 | `LISTEN_ADDR` | `0.0.0.0` | HTTP bind address |
 | `LISTEN_PORT` | `8080` | HTTP port |
+| `METRICS_ONLY` | `false` | The `LISTEN_PORT` listener answers only `/metrics`, `/healthz` and `/readyz` (no UI, no API). The Home Assistant add-on sets it |
+| `INGRESS_PORT` | `0` (off) | A second listener for Home Assistant's ingress proxy (the add-on uses `8099`): no Basic login, answers only the addresses in `INGRESS_ALLOWED`, may be framed by Home Assistant. Must differ from `LISTEN_PORT` |
+| `INGRESS_ALLOWED` | `172.30.32.2` | Comma list of addresses or networks allowed on the ingress port (the Supervisor's proxy). Anyone else gets 403 |
+| `ADDON_MODE` | `auto` | `auto` (add-on mode when `SUPERVISOR_TOKEN` is set and `/data/options.json` exists), `true` or `false`. See [Home Assistant add-on](#home-assistant-add-on) |
 | `EXPOSE_WAN_IP` | `true` | Show public addresses: the WAN IPv4 / IPv6, gateways, DNS, delegated prefix and link-local addresses in the API (`modem.network`), the UI, MQTT and events. `false` keeps none of them (states and lease countdowns stay). Never in metrics. The UI also masks addresses by default (see Network card) |
 | `LOG_LEVEL` / `LOG_FORMAT` | `INFO` / `text` | `text` or `json` |
 | `EXTENDED_STATS` | `true` | Read a few more read-only pages (connection status, hardware, LAN) from a queue: at most one extra request per poll cycle, never logs in, never fails a poll. Set `false` for the stats page only |
@@ -388,7 +420,7 @@ firmware and ISP. Details: [docs/fixtures.md](docs/fixtures.md) and [CONTRIBUTIN
   API, MQTT and events only while `EXPOSE_WAN_IP=true` (and never a metric); the web UI also masks
   them until you click one.
 * The container runs as a non-root user with a read-only root filesystem. Images and charts carry
-  build provenance attestations: `gh attestation verify oci://ghcr.io/mzac/rdkb-modem-exporter:2.1.0 --owner mzac`.
+  build provenance attestations: `gh attestation verify oci://ghcr.io/mzac/rdkb-modem-exporter:2.2.0 --owner mzac`.
 
 Report vulnerabilities privately: [SECURITY.md](SECURITY.md).
 

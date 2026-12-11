@@ -11,8 +11,9 @@ full CI (`ci.yml`) on the tagged commit; only if it passes does it publish:
 
 ## Checklist
 
-1. Version `X.Y.Z` in all four places, then `scripts/check-sync.sh`:
+1. Version `X.Y.Z` in all five places, then `scripts/check-sync.sh`:
    * `src/rdkb_modem_exporter/__init__.py` (`__version__`)
+   * `Dockerfile` (`io.hass.version` label)
    * `charts/rdkb-modem-exporter/Chart.yaml` (`version` and `appVersion`; bump the chart `version`
      on chart-only changes too)
    * `deploy/kubernetes/kustomization.yaml` (`newTag`)

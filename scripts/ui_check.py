@@ -20,8 +20,11 @@ from __future__ import annotations
 import os
 import subprocess  # noqa: S404
 import sys
+import threading
 import time
+import urllib.error
 import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from playwright.sync_api import sync_playwright
 
@@ -614,13 +617,59 @@ def check(url: str) -> list[str]:
     return problems
 
 
-def start_demo(port: int, scenario: str = "ok") -> tuple[subprocess.Popen, str]:
-    proc = subprocess.Popen(  # noqa: S603
-        [
-            sys.executable, "-m", "rdkb_modem_exporter", "demo", "--port", str(port),
-            "--days", "10" if scenario == "ok" else "2", "--scenario", scenario,
-        ]
-    )  # fmt: skip
+PREFIX = "/api/hassio_ingress/UiCheckToken123"  # what Home Assistant puts in front of an add-on
+
+
+def start_prefix_proxy(target_port: int, port: int) -> ThreadingHTTPServer:
+    """Stands in for HA's ingress proxy: serves only under PREFIX and strips it before forwarding
+    (so an absolute /static/... or /api/... URL in the UI answers 404 here, like in Home Assistant)."""
+
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            if not self.path.startswith(PREFIX + "/"):
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            path = self.path[len(PREFIX) :]
+            req = urllib.request.Request(  # noqa: S310
+                f"http://127.0.0.1:{target_port}{path}",
+                headers={"X-Ingress-Path": PREFIX, "X-Forwarded-Prefix": PREFIX},
+            )
+            try:
+                r = urllib.request.urlopen(req, timeout=30)  # noqa: S310
+            except urllib.error.HTTPError as e:
+                r = e
+            body = r.read()
+            self.send_response(r.status)
+            for k in ("Content-Type", "Content-Security-Policy", "Cache-Control"):
+                if r.headers.get(k):
+                    self.send_header(k, r.headers[k])
+            self.send_header("Content-Length", str(len(body)))
+            try:
+                self.end_headers()
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # the browser left the page while it was loading
+
+        def log_message(self, *a):
+            pass
+
+    srv = ThreadingHTTPServer(("127.0.0.1", port), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def start_demo(
+    port: int, scenario: str = "ok", ingress_port: int = 0
+) -> tuple[subprocess.Popen, str]:
+    cmd = [
+        sys.executable, "-m", "rdkb_modem_exporter", "demo", "--port", str(port),
+        "--days", "10" if scenario == "ok" else "2", "--scenario", scenario,
+    ]  # fmt: skip
+    if ingress_port:
+        cmd += ["--ingress-port", str(ingress_port)]
+    proc = subprocess.Popen(cmd)  # noqa: S603
     url = f"http://127.0.0.1:{port}/"
     for _ in range(120):
         try:
@@ -653,6 +702,15 @@ def main() -> int:
                 problems += scenario_checks(url, scenario)
             finally:
                 proc.terminate()
+    if own:  # the add-on's view: the whole UI behind an ingress path prefix, no absolute URLs
+        proc, _ = start_demo(18090, "ok", ingress_port=18091)
+        proxy = start_prefix_proxy(18091, 18092)
+        try:
+            problems += [f"[ingress prefix] {x}" for x in check(f"http://127.0.0.1:18092{PREFIX}/")]
+        finally:
+            proxy.shutdown()
+            proc.terminate()
+        print("ui_check: ingress prefix pass done", flush=True)
     for p in problems:
         print("FAIL", p)
     print("ui_check:", "FAILED" if problems else "ok")

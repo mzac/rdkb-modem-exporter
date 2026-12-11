@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, fields
@@ -46,6 +47,9 @@ class Config:
     stale_after: int = 600
     listen_addr: str = "0.0.0.0"  # noqa: S104 - container default, the chart/compose decide exposure
     listen_port: int = 8080
+    metrics_only: bool = False
+    ingress_port: int = 0
+    ingress_allowed: tuple[str, ...] = ("172.30.32.2",)
     data_dir: str = "/data"
     history_enabled: bool = True
     retention_days: int = 30
@@ -259,11 +263,25 @@ class Config:
         for g in ext_pages:
             if g not in {p.name for p in _EXT}:
                 errors.append(f"EXTENDED_PAGES: unknown page {g!r}")
+        ingress_allowed = tuple(
+            dict.fromkeys(
+                x.strip() for x in get("INGRESS_ALLOWED", "172.30.32.2").split(",") if x.strip()
+            )
+        )
+        for net in ingress_allowed:
+            try:
+                ipaddress.ip_network(net, strict=False)
+            except ValueError:
+                errors.append(f"INGRESS_ALLOWED: {net!r} is not an IP address or network")
         tls = get_bool("MQTT_TLS", False)
         tls_insecure = get_bool("MQTT_TLS_INSECURE", False)
         if tls_insecure and not tls:
             errors.append("MQTT_TLS_INSECURE needs MQTT_TLS=true")
 
+        ingress_port = get_int("INGRESS_PORT", 0, 0, 65535)
+        listen_port = get_int("LISTEN_PORT", 8080, 1, 65535)
+        if ingress_port and ingress_port == listen_port:
+            errors.append("INGRESS_PORT and LISTEN_PORT must differ")
         cfg = cls(
             modem_url=url,
             modem_username=username,
@@ -281,7 +299,10 @@ class Config:
             poll_interval=poll,
             stale_after=stale,
             listen_addr=get("LISTEN_ADDR", "0.0.0.0"),  # noqa: S104
-            listen_port=get_int("LISTEN_PORT", 8080, 1, 65535),
+            listen_port=listen_port,
+            metrics_only=get_bool("METRICS_ONLY", False),
+            ingress_port=ingress_port,
+            ingress_allowed=ingress_allowed,
             data_dir=get("DATA_DIR", "/data"),
             history_enabled=get_bool("HISTORY_ENABLED", True),
             retention_days=get_int("RETENTION_DAYS", 30, 1, 3650),
@@ -327,6 +348,7 @@ class Config:
             "retention_days": self.retention_days,
             "db_max_mb": self.db_max_mb,
             "mqtt_enabled": self.mqtt_enabled,
+            "ingress": self.ingress_port > 0,
             "expose_wan_ip": self.expose_wan_ip,
             "web_auth": self.web_auth_enabled,
             "web_auth_metrics": self.web_auth_metrics and self.web_auth_enabled,

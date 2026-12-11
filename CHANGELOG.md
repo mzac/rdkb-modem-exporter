@@ -2,6 +2,32 @@
 
 All notable changes. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.2.0] - unreleased
+
+### Added
+* **Home Assistant add-on** (repository [`mzac/ha-addons`](https://github.com/mzac/ha-addons), same
+  image). Add-on mode is detected from `SUPERVISOR_TOKEN` + `/data/options.json` (or
+  `ADDON_MODE=true|false`): the add-on options become the usual environment variables (an
+  explicit variable wins, the normal validation applies, the password is never logged); with no
+  `MQTT_HOST` the exporter asks the Supervisor's `GET /services/mqtt` for the broker and runs
+  without MQTT, with a log line, when there is none.
+* **Ingress listener** (`INGRESS_PORT`, `INGRESS_ALLOWED`): the web UI behind Home Assistant's
+  ingress proxy. It answers only the Supervisor's address (403 for anyone else), skips the Basic
+  login (Home Assistant has already authenticated the user; the main port keeps it), and the page
+  may be framed by Home Assistant (`frame-ancestors 'self'` on that port only). The UI already used
+  only relative URLs; a test and `scripts/ui_check.py` (browser run behind a prefix proxy) keep it so.
+* `METRICS_ONLY`: a listener that answers only `/metrics`, `/healthz`, `/readyz` (the add-on's
+  optional published port 8080).
+* `rdkb-modem-exporter demo --ingress-port` for testing the UI behind a path prefix.
+* Image labels `io.hass.type`, `io.hass.version`, `io.hass.arch` (the architecture label is set per
+  platform of the multi-arch image); `scripts/check-sync.sh` checks the version label.
+
+### Changed
+* The image no longer has `USER 10001` baked in: when started as root (the add-on case, where `/data`
+  belongs to root) it hands `/data` to uid 10001 and drops to it before anything else; without the
+  capabilities it keeps running as it is and logs a warning. Kubernetes (`runAsUser`) and the
+  compose file (`user`) already run as 10001; for `docker run` add `--user 10001:10001`.
+
 ## [2.1.0] - 2026-12-11
 
 ### Added

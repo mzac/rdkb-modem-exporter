@@ -112,3 +112,26 @@ jobs:
           if docker logs smoke 2>&1 | grep -q not-a-real-password; then echo "password in logs" >&2; exit 1; fi
           docker rm -f smoke
           test "$ok" = 1
+      - name: add-on smoke test (starts as root like in Home Assistant, drops to 10001, ingress is closed to others)
+        run: |
+          docker image inspect rdkb-modem-exporter:ci \
+            --format '{{ index .Config.Labels "io.hass.type" }} {{ index .Config.Labels "io.hass.arch" }}' \
+            | grep -qx 'addon amd64'
+          mkdir addon-data
+          echo '{"modem_password": "not-a-real-password", "modem_url": "http://192.0.2.1"}' > addon-data/options.json
+          docker run -d --name addon -v "$PWD/addon-data:/data" -e SUPERVISOR_TOKEN=x \
+            -e SUPERVISOR_URL=http://127.0.0.1:1 -e MODEM_CONNECT_TIMEOUT=2 \
+            -p 127.0.0.1:18080:8080 -p 127.0.0.1:18099:8099 rdkb-modem-exporter:ci
+          ok=0
+          for _ in $(seq 30); do
+            if curl -fsS http://127.0.0.1:18080/healthz; then ok=1; break; fi
+            sleep 1
+          done
+          docker logs addon 2>&1 | tail -20
+          docker exec addon grep -q '^Uid:[[:space:]]*10001' /proc/1/status
+          curl -fsS http://127.0.0.1:18080/metrics | grep -q '^rdkb_modem_exporter_build_info'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/)" = 404
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18099/)" = 403
+          if docker logs addon 2>&1 | grep -q not-a-real-password; then echo "password in logs" >&2; exit 1; fi
+          docker rm -f addon
+          test "$ok" = 1

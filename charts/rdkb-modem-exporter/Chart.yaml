@@ -2,8 +2,8 @@ apiVersion: v2
 name: rdkb-modem-exporter
 description: Prometheus exporter, web UI and Home Assistant (MQTT) bridge for RDK-B cable gateways (Xfinity, Rogers, Cox, Shaw, Videotron XB6/XB7/XB8)
 type: application
-version: 2.1.0
-appVersion: "2.1.0"
+version: 2.2.0
+appVersion: "2.2.0"
 kubeVersion: ">=1.27.0-0"
 home: https://github.com/mzac/rdkb-modem-exporter
 sources:
