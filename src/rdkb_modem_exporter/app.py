@@ -8,7 +8,7 @@ import threading
 import time
 from collections.abc import Mapping
 
-from rdkb_modem_exporter import __version__, api
+from rdkb_modem_exporter import __version__, addon, api
 from rdkb_modem_exporter.client import ModemClient
 from rdkb_modem_exporter.config import Config, ConfigError
 from rdkb_modem_exporter.events import title_of
@@ -91,10 +91,19 @@ class App:
             self.storage.maintain(force=True)
             self.state.set_db(True, 0, self.storage.db_info()["size_bytes"])
         ctx = Context(self.cfg, self.state, self.registry, self.storage, self.clock)
-        self.server = Server((self.cfg.listen_addr, self.cfg.listen_port), ctx)
+        self.server = Server(
+            (self.cfg.listen_addr, self.cfg.listen_port),
+            ctx,
+            "metrics" if self.cfg.metrics_only else "main",
+        )
+        self.ingress: Server | None = None
+        if self.cfg.ingress_port:
+            self.ingress = Server((self.cfg.listen_addr, self.cfg.ingress_port), ctx, "ingress")
         if self.mqtt is not None:
             self.mqtt.start()
         targets = [("http", self.server.serve_forever)]
+        if self.ingress is not None:
+            targets.append(("ingress", self.ingress.serve_forever))
         if self.run_poller:
             targets.insert(0, ("poller", self.poller.run))
         for name, target in targets:
@@ -102,6 +111,8 @@ class App:
             t.start()
             self._threads.append(t)
         log.info("listening on %s:%d", self.cfg.listen_addr, self.port)
+        if self.ingress is not None:
+            log.info("ingress on %s:%d", self.cfg.listen_addr, self.ingress.server_address[1])
 
     def stop(self) -> None:
         self.stop_event.set()
@@ -114,9 +125,10 @@ class App:
             self.client.logout(timeout=2)
         if self.mqtt is not None:
             self.mqtt.stop()
-        if self.server is not None:
-            self.server.shutdown()
-            self.server.server_close()
+        for srv in (self.server, self.ingress):
+            if srv is not None:
+                srv.shutdown()
+                srv.server_close()
         if self.storage is not None and joined:
             self.storage.close()
         log.info("stopped")
@@ -131,7 +143,10 @@ def run_serve(environ: Mapping[str, str]) -> int:
         for line in e.errors:
             print(f"config error: {line}", file=sys.stderr)
         return 2
+    # started as root (Home Assistant add-on: /data is root's): own the data dir, become uid 10001
+    addon.drop_privileges(cfg.data_dir)
     setup_logging(cfg.log_level, cfg.log_format)
+    addon.flush_notes()
     log.info("rdkb-modem-exporter %s starting, config: %r", __version__, cfg)
     for w in cfg.config_warnings:
         log.warning("%s", w)

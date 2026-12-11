@@ -63,6 +63,13 @@ def _parser() -> argparse.ArgumentParser:
         default="ok",
         help="what the live readings show (default ok): for trying the UI's other states",
     )
+    demo.add_argument(
+        "--ingress-port",
+        type=int,
+        default=0,
+        help="also serve the add-on ingress listener on this port (accepts 127.0.0.1 only; for "
+        "testing the UI behind a path prefix, see scripts/ui_check.py)",
+    )
     sub.add_parser("version", help="print the version")
     return p
 
@@ -205,7 +212,7 @@ def cmd_capture(args, environ: Mapping[str, str]) -> int:
 
 
 def cmd_healthcheck(environ: Mapping[str, str]) -> int:
-    port = environ.get("LISTEN_PORT", "8080")
+    port = environ.get("LISTEN_PORT", "8080")  # in an add-on this is the metrics listener
     try:
         with urllib.request.urlopen(  # noqa: S310 - fixed http://127.0.0.1 URL
             f"http://127.0.0.1:{int(port)}/healthz", timeout=4
@@ -235,14 +242,18 @@ def main(argv: Sequence[str] | None = None, environ: Mapping[str, str] | None = 
             return run_demo(
                 environ, port=args.port, addr=args.addr, days=args.days,
                 interval=args.interval, data_dir=args.data_dir, seed=args.seed,
-                scenario=args.scenario,
+                scenario=args.scenario, ingress_port=args.ingress_port,
             )  # fmt: skip
         except ConfigError as e:
             for line in e.errors:
                 print(f"config error: {line}", file=sys.stderr)
             return 2
+    from rdkb_modem_exporter import addon
     from rdkb_modem_exporter.app import run_serve
 
+    # Home Assistant add-on: options -> environment, MQTT from the Supervisor (before the
+    # privileges are dropped in run_serve: /data/options.json belongs to root)
+    environ, _ = addon.prepare(environ)
     return run_serve(environ)
 
 

@@ -313,6 +313,7 @@ def run_demo(
     data_dir: str | None = None,
     seed: int = 7,
     scenario: str = "ok",
+    ingress_port: int = 0,
     ready: threading.Event | None = None,
     stop: threading.Event | None = None,
 ) -> int:
@@ -328,6 +329,8 @@ def run_demo(
         DATA_DIR=data_dir,
         LISTEN_ADDR=addr,
         LISTEN_PORT=str(port),
+        INGRESS_PORT=str(ingress_port),
+        INGRESS_ALLOWED="127.0.0.1",  # a test proxy on this machine stands in for the Supervisor
         RETENTION_DAYS=str(max(30, int(days) + 1)),
         STALE_AFTER=str(max(600, int(interval * 4))),
         LOG_LEVEL="WARNING",

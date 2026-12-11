@@ -4,6 +4,7 @@ the modem client: handlers only read State, Storage and the metrics registry."""
 from __future__ import annotations
 
 import gzip
+import ipaddress
 import json
 import logging
 import mimetypes
@@ -104,6 +105,10 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "rdkb-modem-exporter"
     sys_version = ""
     ctx: Context  # set on the server
+    # "main": everything (Basic auth if configured). "ingress": Home Assistant's ingress proxy
+    # only (peer must be in INGRESS_ALLOWED), no Basic auth (HA already logged the user in), may
+    # be framed by HA. "metrics": /metrics and the probes only (the add-on's optional open port).
+    mode = "main"
 
     # quiet: access log at DEBUG only (probes)
     def log_message(self, fmt, *args):
@@ -136,9 +141,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cache-Control", f"max-age={max_age}" if max_age else "no-store")
         if ctype.startswith("text/html"):
+            frame = (
+                "'self'" if self.mode == "ingress" else "'none'"
+            )  # HA shows ingress in an iframe
             self.send_header(
                 "Content-Security-Policy",
-                "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
+                f"default-src 'self'; frame-ancestors {frame}; base-uri 'none'; "
                 "form-action 'none'; object-src 'none'",
             )
         self.end_headers()
@@ -187,7 +195,11 @@ class Handler(BaseHTTPRequestHandler):
         parts = urlsplit(self.path)
         path, query = parts.path, parse_qs(parts.query)
         now = ctx.clock()
-        if ctx.auth is not None and ctx.auth.required(path):
+        if self.mode == "ingress" and not self._ingress_peer_ok():
+            return self._send(403, b"forbidden\n", "text/plain", head=head)
+        if self.mode == "metrics" and path not in ("/metrics", "/healthz", "/readyz"):
+            return self._send(404, b"not found\n", "text/plain", head=head)
+        if self.mode != "ingress" and ctx.auth is not None and ctx.auth.required(path):
             denied = self._authorized()
             if denied is not None:
                 if denied > 0:
@@ -214,6 +226,19 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/static/"):
             return self._send(404, b"not found\n", "text/plain", head=head)
         self._send(404, b"not found\n", "text/plain", head=head)
+
+    def _ingress_peer_ok(self) -> bool:
+        """Only the Supervisor's ingress proxy (INGRESS_ALLOWED, default 172.30.32.2) may talk
+        to the ingress port: that is what makes skipping our own login here safe."""
+        try:
+            ip = ipaddress.ip_address(self.client_address[0].split("%", 1)[0])
+            if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+                ip = ip.ipv4_mapped
+            return any(
+                ip in ipaddress.ip_network(n, strict=False) for n in self.ctx.cfg.ingress_allowed
+            )
+        except ValueError:
+            return False
 
     def _authorized(self) -> int | None:
         """None = allowed; 0 = answer 401; N > 0 = answer 429 with Retry-After N."""
@@ -327,7 +352,7 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, addr, ctx: Context):
-        handler = type("BoundHandler", (Handler,), {"ctx": ctx})
+    def __init__(self, addr, ctx: Context, mode: str = "main"):
+        handler = type("BoundHandler", (Handler,), {"ctx": ctx, "mode": mode})
         super().__init__(addr, handler)
         self.ctx = ctx

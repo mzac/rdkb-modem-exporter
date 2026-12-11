@@ -19,6 +19,8 @@ tag=$(sed -n 's/^ *newTag: *\(.*\)$/\1/p' deploy/kubernetes/kustomization.yaml)
 # the top heading may be "unreleased" (the version being prepared); a tag build must not be
 cl=$(sed -n 's/^## \[\([0-9][^]]*\)\].*/\1/p' CHANGELOG.md | head -1)
 [[ -n "$ver" ]] || fail "cannot read __version__"
+label=$(sed -n 's/^ *io\.hass\.version="\(.*\)".*/\1/p' Dockerfile)
+[[ "$label" == "$ver" ]] || fail "Dockerfile io.hass.version $label != $ver"
 [[ "$chart_ver" == "$ver" ]] || fail "Chart.yaml version $chart_ver != $ver"
 [[ "$app_ver" == "$ver" ]] || fail "Chart.yaml appVersion $app_ver != $ver"
 [[ "$tag" == "$ver" ]] || fail "kustomization newTag $tag != $ver"

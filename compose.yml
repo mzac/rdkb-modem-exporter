@@ -3,6 +3,7 @@ services:
     image: ghcr.io/mzac/rdkb-modem-exporter:2
     container_name: rdkb-modem-exporter
     restart: unless-stopped
+    user: "10001:10001"     # the image starts as root only for the Home Assistant add-on
     env_file: .env          # copy .env.example to .env and set MODEM_PASSWORD (never commit .env)
     ports:
       - "8080:8080"
