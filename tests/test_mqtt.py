@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -181,7 +182,7 @@ def test_new_entities_and_reachable_binary_sensor(tmp_path):
 
 def test_connect_publishes_availability_clears_old_state_and_subscribes(tmp_path):
     m, fake, cfg = build(tmp_path)
-    assert fake.client_id == "helix_modem_publisher"
+    assert re.fullmatch(r"rdkb-helix_modem-[0-9a-f]{6}", fake.client_id)
     assert fake.will == ("helix_modem/availability", "offline", 1, True)
     assert fake.delay == (1, 120) and ("connect_async", "broker", 1883) in fake.calls
     connect(m, fake)
@@ -425,3 +426,124 @@ def test_unknown_entity_group_rejected(tmp_path):
 
     with pytest.raises(ConfigError):
         make_cfg(tmp_path, MQTT_HOST="b", MQTT_ENTITIES="nope")
+
+
+# -- client id and takeover loop -----------------------------------------------------------
+def test_client_id_is_stable_unique_and_short(tmp_path):
+    from rdkb_modem_exporter.mqtt import client_id
+
+    a = client_id("helix_modem", str(tmp_path))
+    assert client_id("helix_modem", str(tmp_path)) == a  # stable across restarts
+    assert re.fullmatch(r"rdkb-helix_modem-[0-9a-f]{6}", a) and len(a) <= 23
+    other = tmp_path / "other"
+    other.mkdir()
+    assert client_id("helix_modem", str(other)) != a  # another instance, another id
+    assert len(client_id("a" * 80, str(tmp_path))) <= 23
+    assert re.fullmatch(r"rdkb-[0-9A-Za-z_-]*-[0-9a-f]{6}", client_id("we!rd name", str(tmp_path)))
+
+
+def test_client_id_without_a_data_dir_uses_the_host_name(tmp_path, monkeypatch):
+    from rdkb_modem_exporter.mqtt import client_id
+
+    monkeypatch.setattr("socket.gethostname", lambda: "pod-a")
+    a = client_id("helix_modem", str(tmp_path / "missing"))
+    assert a == client_id("helix_modem", None)
+    monkeypatch.setattr("socket.gethostname", lambda: "pod-b")
+    assert client_id("helix_modem", None) != a
+
+
+def test_takeover_loop_warns_once_and_backs_off(tmp_path, caplog):
+    import logging
+
+    m, fake, _ = build(tmp_path)
+    now = [1000.0]
+    m._clock = lambda: now[0]
+    delays = []
+    fake.reconnect_delay_set = lambda a, b: delays.append((a, b))
+    with caplog.at_level(logging.WARNING):
+        for _ in range(5):  # connect, dropped 1 s later, again
+            connect(m, fake)
+            now[0] += 1
+            m._on_disconnect(fake, None, {}, "Unspecified error", None)
+    warnings = [r for r in caplog.records if "same MQTT client id" in r.message]
+    assert len(warnings) == 1 and "device_name" in warnings[0].message
+    assert [d[0] for d in delays] == [2, 4, 8, 16, 32]  # backoff, not 1 s forever
+    # a healthy session resets the delay
+    connect(m, fake)
+    now[0] += 120
+    m._on_disconnect(fake, None, {}, "network", None)
+    assert delays[-1] == (1, 120)
+
+
+def test_normal_reconnects_do_not_warn(tmp_path, caplog):
+    import logging
+
+    m, fake, _ = build(tmp_path)
+    now = [0.0]
+    m._clock = lambda: now[0]
+    with caplog.at_level(logging.WARNING):
+        for _ in range(5):
+            connect(m, fake)
+            now[0] += 3600
+            m._on_disconnect(fake, None, {}, "network", None)
+    assert not m.takeover_warned and "same MQTT client id" not in caplog.text
+
+
+# -- state is sent again after a discovery (it is not retained) ---------------------------------
+class FakeTimer:
+    made: list = []
+
+    def __init__(self, delay, fn):
+        self.delay, self.fn, self.started, self.cancelled = delay, fn, False, False
+        self.daemon = False
+        FakeTimer.made.append(self)
+
+    def start(self):
+        self.started = True
+
+    def cancel(self):
+        self.cancelled = True
+
+
+def _states(fake):
+    return [p for p in fake.pubs if p[0] == "helix_modem/state" and p[1] != ""]
+
+
+def test_state_is_republished_after_discovery_on_a_timer(tmp_path, stats_html):
+    FakeTimer.made = []
+    m, fake, _ = build(tmp_path)
+    m._timer_factory = FakeTimer
+    connect(m, fake)
+    m.publish(result(stats_html))
+    assert len(_states(fake)) == 1
+    t = FakeTimer.made[-1]
+    assert t.started and not t.cancelled and t.delay == m.republish_delay  # not blocking
+    assert 3 <= m.republish_delay <= 5
+    first = _states(fake)[0]
+    t.fn()  # the timer fires
+    again = _states(fake)
+    assert len(again) == 2 and again[1] == first and again[1][2:] == (0, False)  # not retained
+    assert any(p[0] == "helix_modem/channels" for p in fake.pubs[-2:])
+
+
+def test_state_is_republished_after_the_birth_message(tmp_path, stats_html):
+    FakeTimer.made = []
+    m, fake, _ = build(tmp_path)
+    m._timer_factory = FakeTimer
+    connect(m, fake)
+    m.publish(result(stats_html))
+    FakeTimer.made[-1].fn()
+    n = len(_states(fake))
+    made = len(FakeTimer.made)
+    m._on_message(fake, None, SimpleNamespace(topic="homeassistant/status", payload=b"online"))
+    assert len(FakeTimer.made) == made + 1  # discovery re-sent, state follows on a timer
+    FakeTimer.made[-1].fn()
+    assert len(_states(fake)) == n + 1
+    m._on_message(fake, None, SimpleNamespace(topic="homeassistant/status", payload=b"offline"))
+    assert len(FakeTimer.made) == made + 1  # offline: nothing
+
+
+def test_republish_needs_a_connection_and_a_state(tmp_path):
+    m, fake, _ = build(tmp_path)
+    m._republish_state()  # no state yet: nothing, no error
+    assert not _states(fake)

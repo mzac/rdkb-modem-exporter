@@ -166,6 +166,29 @@ def test_mqtt_ssl_and_no_broker(tmp_path, supervisor, caplog):
         addon.flush_notes()
     assert "MQTT_HOST" not in env and not Config.from_env(env).mqtt_enabled
     assert "running without Home Assistant MQTT" in caplog.text
+    # the status code, the Supervisor's message and the next step are logged; no credentials
+    assert "HTTP 400: MQTT not available" in caplog.text
+    assert "EMQX and external brokers do not" in caplog.text
+    assert "mqtt_host" in caplog.text and "mqtt_password" in caplog.text
+    assert TOKEN not in caplog.text and CANARY not in caplog.text
+
+
+def test_supervisor_error_message_is_bounded_and_optional(tmp_path, supervisor, caplog):
+    environ = {"ADDON_MODE": "true", "SUPERVISOR_TOKEN": TOKEN, "SUPERVISOR_URL": supervisor["url"]}
+    path = write_options(tmp_path, modem_password=CANARY)
+    supervisor["status"] = 400
+    supervisor["body"] = {"result": "error", "message": "x\ny" + "z" * 500}
+    with caplog.at_level(logging.INFO):
+        addon.prepare(environ, path)
+        addon.flush_notes()
+    line = next(r.message for r in caplog.records if "no MQTT service" in r.message)
+    assert "\n" not in line and len(line) < 200 and "HTTP 400: xyzzz" in line
+    caplog.clear()
+    supervisor["body"] = ["not", "an", "object"]  # no usable message: status code only
+    with caplog.at_level(logging.INFO):
+        addon.prepare(environ, path)
+        addon.flush_notes()
+    assert "(HTTP 400)" in caplog.text
 
 
 def test_mqtt_option_skips_supervisor(tmp_path, supervisor):
@@ -173,6 +196,41 @@ def test_mqtt_option_skips_supervisor(tmp_path, supervisor):
     environ = {"ADDON_MODE": "true", "SUPERVISOR_TOKEN": TOKEN, "SUPERVISOR_URL": supervisor["url"]}
     env, _ = addon.prepare(environ, path)
     assert env["MQTT_HOST"] == "broker.example" and supervisor["seen"] == []
+
+
+def test_explicit_mqtt_variable_skips_supervisor(tmp_path, supervisor):
+    path = write_options(tmp_path, modem_password=CANARY)
+    environ = {
+        "ADDON_MODE": "true",
+        "SUPERVISOR_TOKEN": TOKEN,
+        "SUPERVISOR_URL": supervisor["url"],
+        "MQTT_HOST": "emqx.example",
+    }
+    env, _ = addon.prepare(environ, path)
+    assert env["MQTT_HOST"] == "emqx.example" and supervisor["seen"] == []
+
+
+def test_emqx_style_manual_options_map_to_config(tmp_path, supervisor):
+    path = write_options(
+        tmp_path,
+        modem_password=CANARY,
+        mqtt_host="a0d7b954-emqx",
+        mqtt_port=8883,
+        mqtt_username="modem",
+        mqtt_password=MQTT_CANARY,
+        mqtt_tls=True,
+        mqtt_tls_insecure=True,
+        mqtt_discovery_prefix="ha",
+    )
+    environ = {"ADDON_MODE": "true", "SUPERVISOR_TOKEN": TOKEN, "SUPERVISOR_URL": supervisor["url"]}
+    env, _ = addon.prepare(environ, path)
+    cfg = Config.from_env(env)
+    assert supervisor["seen"] == []
+    assert (cfg.mqtt_host, cfg.mqtt_port, cfg.mqtt_username) == ("a0d7b954-emqx", 8883, "modem")
+    assert cfg.mqtt_password == MQTT_CANARY and cfg.mqtt_tls and cfg.mqtt_tls_insecure
+    assert cfg.mqtt_discovery_prefix == "ha"
+    # unset TLS options stay unset (the default applies; the Supervisor may still say ssl)
+    assert "MQTT_TLS" not in addon.options_to_env({"mqtt_host": "h"})
 
 
 def test_supervisor_unreachable_is_not_fatal(tmp_path):
