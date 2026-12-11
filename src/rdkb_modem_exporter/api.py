@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from rdkb_modem_exporter import __version__
+from rdkb_modem_exporter import __version__, diagnosis
 from rdkb_modem_exporter import thresholds as th
 from rdkb_modem_exporter.events import title_of
 from rdkb_modem_exporter.models import Snapshot, summarize
@@ -142,6 +142,20 @@ def _registration(info) -> dict | None:
 def build_events(rows: list[dict]) -> list[dict]:
     """Event rows as stored plus a human ``title`` (the raw kind and detail stay)."""
     return [{**r, "title": title_of(r["kind"], r["detail"])} for r in rows]
+
+
+def build_diagnosis(cur: dict, view, events: list[dict] | None, now: float) -> dict:
+    """The /api/v1/diagnosis document: rules over the current readings, poller health, events."""
+    poller = {
+        "up": view.up,
+        "consecutive_failures": view.consecutive_failures,
+        "last_reason": view.last_reason,
+        "last_detail": view.last_detail,
+        "failing_since": _i(view.last_failure_since),
+        "last_success": _i(view.last_success),
+        "circuit_open": view.circuit_open,
+    }
+    return diagnosis.diagnose(cur, poller, events, now)
 
 
 class ApiError(Exception):

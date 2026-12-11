@@ -59,7 +59,7 @@ def get_json(srv, path):
 def test_status(served):
     srv, _ = served
     s, d = get_json(srv, "/api/v1/status")
-    assert s == 200 and d["version"] == "2.0.0"
+    assert s == 200 and d["version"] == "2.1.0"
     assert set(d) >= {"version", "now", "started", "config", "poller", "mqtt", "db"}
     assert d["poller"]["up"] is True and d["poller"]["scrapes"]["success"] == 3
     for k in ("backoff_seconds", "circuit_open", "consecutive_failures", "requests"):
@@ -270,3 +270,13 @@ def test_every_modem_request_beats_the_heartbeat(tmp_path):
     app.client.observer("stats", 25.0, False)
     v = app.state.view()
     assert v.heartbeat == 1500.0 and v.requests["stats"]["count"] == 1
+
+
+def test_diagnosis_endpoint(served):
+    srv, _ = served
+    status, doc = get_json(srv, "/api/v1/diagnosis")
+    assert status == 200
+    assert doc["status"] in ("ok", "info", "warn", "crit") and isinstance(doc["findings"], list)
+    assert doc["history"] is True and "Possible causes" in doc["note"]
+    r, _ = req(srv, "HEAD", "/api/v1/diagnosis")
+    assert r.status == 200

@@ -45,6 +45,7 @@ select = ["E", "F", "W", "I", "B", "UP", "S"]
 "tests/**" = ["S101", "S104", "S105", "S106", "S108", "S311", "E501"]
 "scripts/**" = ["E501"]
 "src/rdkb_modem_exporter/sanitize_static.py" = ["E501"]
+"src/rdkb_modem_exporter/diagnosis.py" = ["E501"]  # the rule texts are prose
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

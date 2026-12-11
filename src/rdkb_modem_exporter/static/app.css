@@ -248,3 +248,45 @@ h1 .hi { width: 22px; height: 22px; vertical-align: -4px; margin-right: 8px; }
 .thread { fill: #1a212b; stroke: #8a6a1c; stroke-width: 1.5; } .diel { fill: #e6ecf2; } .pin { fill: #d9b44a; }
 .sp.rear .port .pad { fill: transparent; } .sp.rear .port.sp-hot:hover .pad, .sp.rear .port:focus-visible .pad { fill: rgba(255, 255, 255, .06); }
 .sp.rear .port { cursor: default; } .sp.rear .port.eth, .sp.rear .port.coaxp { cursor: pointer; }
+
+/* Diagnosis card */
+.dg-calm { display: flex; align-items: center; gap: 14px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: linear-gradient(135deg, var(--good-bg), transparent 70%); }
+.dg-calm.na { background: var(--na-bg); }
+.dg-calm p { margin: 2px 0 0; }
+.dg-calm strong { font-size: 1.05rem; }
+.hi.big { width: 34px; height: 34px; fill: var(--sig-good); }
+.dg-calm.na .hi.big { fill: var(--sig-na); }
+.dg-head { margin: 0 0 8px; font-weight: 600; }
+.dg-list { display: grid; gap: 8px; }
+.dg-find { border: 1px solid var(--line); border-left-width: 4px; border-radius: 12px; background: var(--card); }
+.dg-find.good { border-left-color: var(--sig-good); } .dg-find.marginal { border-left-color: var(--sig-marginal); } .dg-find.bad { border-left-color: var(--sig-bad); }
+.dg-find.focus { box-shadow: 0 0 0 2px var(--accent); }
+.dg-find summary { display: flex; align-items: center; gap: 10px; padding: 9px 12px; cursor: pointer; list-style: none; }
+.dg-find summary::-webkit-details-marker { display: none; }
+.dg-find summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 10px; }
+.dg-find summary::after { content: "▸"; color: var(--muted); font-size: 12px; margin-left: 2px; }
+.dg-find[open] summary::after { content: "▾"; }
+.dg-find .hi.sev { width: 22px; height: 22px; }
+.dg-find.good .hi.sev { fill: var(--sig-good); } .dg-find.marginal .hi.sev { fill: var(--sig-marginal); } .dg-find.bad .hi.sev { fill: var(--sig-bad); }
+.dg-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.dg-sum { color: var(--muted); font-size: 12.5px; }
+.dg-chip { font-size: 11px; font-weight: 700; padding: 1px 9px; border-radius: 999px; border: 1px solid; letter-spacing: .03em; }
+.dg-chip.good { color: var(--good); background: var(--good-bg); } .dg-chip.marginal { color: var(--marginal); background: var(--marginal-bg); } .dg-chip.bad { color: var(--bad); background: var(--bad-bg); }
+.dg-body { padding: 2px 14px 12px 14px; }
+.dg-ev { margin-bottom: 8px; }
+.dg-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 4px 24px; }
+.dg-body h3, .dg-isp h3 { font-size: 13px; margin: 8px 0 4px; display: flex; align-items: center; gap: 6px; }
+.dg-body ol, .dg-body ul { margin: 0; padding-left: 20px; } .dg-body li { margin-bottom: 3px; }
+.dg-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.dg-btn { font: inherit; font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); cursor: pointer; }
+.dg-btn:hover { background: var(--hover); border-color: var(--accent); }
+.dg-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dg-btn .bi, .dg-isp .bi { width: 16px; height: 16px; fill: var(--accent); }
+.dg-isp { margin-top: 12px; padding: 4px 14px 12px; border-radius: 12px; border: 1px dashed var(--accent); }
+.dg-lines { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.dg-lines li { margin: 2px 0; } .dg-lines li.item { padding-left: 14px; text-indent: -10px; } .dg-lines li.item::before { content: "• "; }
+.dg-copied.err { color: var(--bad); }
+.dg-note { margin: 10px 0 0; }
+.diag-ring { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 6 4; pointer-events: none; animation: diag-ring 1.6s steps(8) infinite; }
+@keyframes diag-ring { to { stroke-dashoffset: -20; } }
+@media (prefers-reduced-motion: reduce) { .diag-ring { animation: none; } }

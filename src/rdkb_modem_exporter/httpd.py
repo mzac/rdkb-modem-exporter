@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from urllib.parse import parse_qs, urlsplit
 
-from rdkb_modem_exporter import __version__, api, metrics
+from rdkb_modem_exporter import __version__, api, diagnosis, metrics
 from rdkb_modem_exporter import thresholds as th
 from rdkb_modem_exporter.auth import REALM, Authenticator
 from rdkb_modem_exporter.config import Config
@@ -281,6 +281,19 @@ class Handler(BaseHTTPRequestHandler):
             doc["extended"] = v.extended
             doc["pages"] = v.pages
             return self._json(200, doc, head)
+        if path == "/api/v1/diagnosis":
+            v = ctx.state.view()
+            windows = deltas = events = None
+            if ctx.storage is not None:
+                try:
+                    if v.snapshot is not None:
+                        windows = ctx.storage.window_totals(now)
+                        deltas = ctx.storage.channel_deltas(now)
+                    events = ctx.storage.events(500, int(now - diagnosis.LOOKBACK_S))
+                except sqlite3.Error:
+                    log.debug("history read failed", exc_info=True)
+            cur = api.build_current(v.snapshot, now, cfg.stale_after, windows, deltas)
+            return self._json(200, api.build_diagnosis(cur, v, events, now), head)
         if path == "/api/v1/thresholds":
             return self._json(200, th.as_table(), head)
         if path == "/api/v1/history":

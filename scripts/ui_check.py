@@ -243,6 +243,72 @@ def scene_checks(page, seen: list[str], scenario: str = "ok") -> None:
     page.evaluate("document.activeElement.blur()")
 
 
+DIAG_WANT = {  # scenario -> finding ids that must appear ([] = calm "No problems found", None = not asserted)
+    "ok": [],
+    "router": None,  # these two run on 2 days of history: a burst "in the last 24 h" is expected
+    "unknown": None,
+    "degraded": ["ds_power_low", "snr_subset_low", "us_power_high"],
+    "ingress": ["snr_subset_low"],
+    "outage": ["exporter_unreachable"],
+}
+JS_DIAG_IDS = """() => [...document.querySelectorAll('#diag .dg-find')].map((e) => e.dataset.id)"""
+JS_DIAG_BOXES = """() => {
+  const out = [], card = document.querySelector('.dg-card').getBoundingClientRect();
+  for (const e of document.querySelectorAll('#diag .dg-find, #diag .dg-isp, #diag .dg-calm')) {
+    const b = e.getBoundingClientRect();
+    if (b.right > card.right + 1 || b.left < card.left - 1) out.push('outside the card: ' + (e.dataset.id || e.className));
+    if (e.scrollWidth > e.clientWidth + 1) out.push('overflow: ' + (e.dataset.id || e.className));
+  }
+  return out;
+}"""
+
+
+def diagnosis_checks(page, seen: list[str], scenario: str) -> None:
+    """The Diagnosis card: calm when fine, the planted findings otherwise, ISP checklist + highlight."""
+    page.evaluate("location.hash = '#overview'")
+    page.wait_for_selector("#diag .dg-calm, #diag .dg-find", timeout=15000)
+    want = DIAG_WANT.get(scenario)
+    if scenario == "first-poll":
+        if "Waiting" not in page.inner_text("#diag"):
+            seen.append("diagnosis: first-poll scenario does not say it is waiting")
+        return
+    got = page.evaluate(JS_DIAG_IDS)
+    if want is None:
+        seen.extend("diagnosis: " + x for x in page.evaluate(JS_DIAG_BOXES))
+        return
+    if want == []:
+        if got or "No problems found" not in page.inner_text("#diag"):
+            seen.append(f"diagnosis: {scenario} should be calm, got {got}")
+        return
+    missing = [w for w in want or [] if w not in got]
+    if missing:
+        seen.append(f"diagnosis: {scenario} lacks findings {missing} (got {got})")
+        return
+    seen.extend("diagnosis: " + x for x in page.evaluate(JS_DIAG_BOXES))
+    if not page.locator("#diag .dg-find[open]").count():
+        seen.append("diagnosis: no finding is open by default")
+    if "Possible causes" not in page.inner_text("#diag"):
+        seen.append("diagnosis: causes are not shown")
+    if scenario == "outage":
+        return
+    if not page.locator("#diag .dg-isp").count():
+        seen.append("diagnosis: no ISP checklist")
+    else:
+        page.click("#diag .dg-isp .dg-btn")
+        page.wait_for_timeout(300)
+        if not page.inner_text("#diag .dg-copied").strip():
+            seen.append("diagnosis: Copy gave no feedback")
+    # pointing at a finding rings parts of the scene
+    first = page.locator("#diag .dg-find").first
+    first.locator("summary").click()  # close
+    first.locator("summary").click()  # open: focus
+    page.wait_for_timeout(300)
+    if not page.locator("#flow .diag-ring").count():
+        seen.append("diagnosis: opening a finding did not ring the scene")
+    if page.evaluate(JS_SIDEWAYS):
+        seen.append("diagnosis: page scrolls sideways")
+
+
 def scenario_checks(url: str, scenario: str) -> list[str]:
     """The Overview of one demo scenario at desktop and phone width: the scene must draw cleanly."""
     problems: list[str] = []
@@ -262,6 +328,7 @@ def scenario_checks(url: str, scenario: str) -> list[str]:
             page.goto(url, wait_until="networkidle")
             page.wait_for_timeout(400)
             scene_checks(page, seen, scenario)
+            diagnosis_checks(page, seen, scenario)
             if page.evaluate(JS_SIDEWAYS):
                 seen.append("page scrolls sideways")
             problems += [f"{scenario} {width}px {scheme}: {x}" for x in seen]
@@ -364,6 +431,7 @@ def check(url: str) -> list[str]:
                 page.wait_for_selector("#pill", timeout=15000)
                 tab_checks(page, seen)
                 overview_checks(page, seen)
+                diagnosis_checks(page, seen, "ok")
                 history_checks(page, seen)
                 page.evaluate("location.hash = '#history'")
                 page.wait_for_selector(".chart canvas", timeout=15000)
@@ -427,7 +495,9 @@ def main() -> int:
             proc.terminate()
     print(f"ui_check: main pass done, {len(problems)} problem(s)", flush=True)
     if own:  # every other demo scenario: the signal-path scene must hold up in each
-        for i, scenario in enumerate(("degraded", "outage", "first-poll", "router", "unknown")):
+        for i, scenario in enumerate(
+            ("degraded", "outage", "first-poll", "router", "unknown", "ingress")
+        ):
             proc, url = start_demo(18081 + i, scenario)
             try:
                 time.sleep(2)  # the first live reading (or failed poll) of the scenario

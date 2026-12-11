@@ -63,7 +63,7 @@ class DemoModem:
     (4 polls without an answer, counters restart, one channel locks late).
     """
 
-    SCENARIOS = ("ok", "degraded", "outage", "first-poll", "router", "unknown")
+    SCENARIOS = ("ok", "degraded", "outage", "first-poll", "router", "unknown", "ingress")
 
     def __init__(self, start: float, days: float, seed: int = 7, scenario: str = "ok"):
         self.scenario = scenario
@@ -139,6 +139,8 @@ class DemoModem:
         scale = dt / HISTORY_STEP
         burst = history and idx in self.bursts
         spike = history and idx == self.spike
+        # LTE-style ingress on the 627-669 MHz channels, for the last two hours of the timeline
+        ingress = self.scenario == "ingress" and ts >= self.end - 7200
         rng = self.rng
         ds = []
         for i, cid in enumerate(self._ds_ids()):
@@ -148,6 +150,9 @@ class DemoModem:
             c[1] += int(scale * rng.choice((0, 0, 1, 3, 8, 21))) * (4 if ofdm else 1)
             if burst and (cid > 11 or ofdm):
                 c[1] += int(rng.uniform(40_000, 160_000))
+            if ingress and cid > 8 and cid not in OFDM_IDS:
+                c[2] += int(scale * rng.randint(500, 2000))
+                c[1] += int(scale * rng.randint(20_000, 60_000))
             if spike and cid in (14, 15, 160):
                 c[2] += rng.randint(90, 260)
                 c[1] += rng.randint(20_000, 50_000)
@@ -168,7 +173,8 @@ class DemoModem:
                         (40.4 if ofdm else 38.6 - 0.18 * tilt)
                         + self._drift(ts, 0.25)
                         + rng.gauss(0, 0.12)
-                        - (1.6 if burst and (cid > 11 or ofdm) else 0),
+                        - (1.6 if burst and (cid > 11 or ofdm) else 0)
+                        - (6.4 + 0.3 * (cid % 3) if ingress and cid > 8 and not ofdm else 0),
                         1,
                     ),
                     power_dbmv=round(
@@ -332,6 +338,11 @@ def run_demo(
         },
     )
     stop = stop or threading.Event()
+    if scenario == "outage":  # the modem has not answered for a few polls already
+        for back in (3, 2):
+            state.update(
+                PollResult(now - back * interval * 2, False, "timeout", "modem not answering", 30.0)
+            )
 
     def live() -> None:
         while not stop.is_set():

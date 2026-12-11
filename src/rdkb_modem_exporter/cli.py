@@ -59,7 +59,7 @@ def _parser() -> argparse.ArgumentParser:
     demo.add_argument("--seed", type=int, default=7)
     demo.add_argument(
         "--scenario",
-        choices=("ok", "degraded", "outage", "first-poll", "router", "unknown"),
+        choices=("ok", "degraded", "outage", "first-poll", "router", "unknown", "ingress"),
         default="ok",
         help="what the live readings show (default ok): for trying the UI's other states",
     )

@@ -88,7 +88,7 @@ def test_demo_subcommand_is_registered(capsys):
 
 
 @pytest.mark.parametrize(
-    "scenario", ["ok", "degraded", "outage", "first-poll", "router", "unknown"]
+    "scenario", ["ok", "degraded", "outage", "first-poll", "router", "unknown", "ingress"]
 )
 def test_scenarios_are_known_and_step(scenario):
     from rdkb_modem_exporter.demo import DemoModem

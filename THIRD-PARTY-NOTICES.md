@@ -14,7 +14,7 @@ network at run time.
 
 ## Material Design Icons
 
-* What: the SVG path data of 24 icons (for example `router-network`, `server-network`, `ethernet`,
+* What: the SVG path data of 31 icons (for example `router-network`, `server-network`, `ethernet`,
   `lan`, `pulse`, `chart-line`, `database`), copied unmodified into
   `src/rdkb_modem_exporter/static/icons.js`. No icon font and no brand icons.
 * Source: Material Design Icons by Pictogrammers, https://pictogrammers.com/library/mdi/,
