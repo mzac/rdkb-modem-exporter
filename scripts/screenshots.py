@@ -5,8 +5,8 @@
     python scripts/screenshots.py [--out docs/images] [--port 18090]
 
 Starts ``rdkb-modem-exporter demo`` (seeded, so every run draws the same history), drives
-headless Chromium and writes PNGs. PNGs are shrunk with pngquant when installed, else Pillow
-(palette quantising); Playwright's PNGs carry no metadata and Pillow's output is saved without any.
+headless Chromium and writes PNGs, re-saved losslessly with Pillow (no metadata); only a file over
+MAX_KB is reduced to 256 colours (pngquant when installed, else Pillow).
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-MAX_KB = 300
+MAX_KB = 450
 
 
 def start_demo(port: int, scenario: str = "ok") -> subprocess.Popen:
@@ -46,18 +46,23 @@ def start_demo(port: int, scenario: str = "ok") -> subprocess.Popen:
 
 
 def optimise(path: Path) -> None:
+    """Lossless re-save without metadata. Quantising to 256 colours is the fallback for a file
+    over MAX_KB only: it turns the small amber and gold details of the scene grey."""
+    try:
+        from PIL import Image
+    except ImportError:
+        print(f"  (no Pillow: {path.name} not optimised)")
+        return
+    img = Image.open(path).convert("RGB")
+    img.save(path, optimize=True)  # no metadata is written
+    if path.stat().st_size <= MAX_KB * 1024:
+        return
     pngquant = shutil.which("pngquant")
     if pngquant:
         cmd = [pngquant, "--force", "--skip-if-larger", "--strip", "--output", str(path)]
         subprocess.run([*cmd, "256", str(path)], check=False)  # noqa: S603
-        return
-    try:
-        from PIL import Image
-    except ImportError:
-        print(f"  (no pngquant or Pillow: {path.name} not optimised)")
-        return
-    img = Image.open(path).convert("RGB").quantize(colors=256, method=Image.Quantize.MEDIANCUT)
-    img.save(path, optimize=True)  # no metadata is written
+    else:
+        img.quantize(colors=256, method=Image.Quantize.MEDIANCUT).save(path, optimize=True)
 
 
 def clip(page, first: str, last: str, path: Path) -> None:
