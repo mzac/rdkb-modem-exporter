@@ -13,4 +13,4 @@ resources:
   # - prometheusrule.yaml
 images:
   - name: ghcr.io/mzac/rdkb-modem-exporter
-    newTag: 2.0.0
+    newTag: 2.1.0

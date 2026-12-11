@@ -8,7 +8,7 @@ from rdkb_modem_exporter.cli import main
 
 def test_version(capsys):
     assert main(["version"], {}) == 0
-    assert capsys.readouterr().out.strip() == __version__ == "2.0.0"
+    assert capsys.readouterr().out.strip() == __version__ == "2.1.0"
 
 
 def test_once_html_pretty_no_network(capsys, monkeypatch):

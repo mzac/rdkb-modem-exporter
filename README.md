@@ -98,7 +98,7 @@ for the history.
 kubectl create namespace modem
 kubectl -n modem create secret generic modem-exporter \
   --from-literal=MODEM_PASSWORD='your-admin-password'
-helm install modem oci://ghcr.io/mzac/charts/rdkb-modem-exporter --version 2.0.0 \
+helm install modem oci://ghcr.io/mzac/charts/rdkb-modem-exporter --version 2.1.0 \
   -n modem --set existingSecret=modem-exporter
 ```
 
@@ -183,6 +183,7 @@ All settings are environment variables. Only `MODEM_PASSWORD` (or `MODEM_PASSWOR
 | `/api/v1/current` | Last snapshot with bands, summary and error windows |
 | `/api/v1/status` | Poller state, schedule, request timings, config (no secrets) |
 | `/api/v1/history?metric=&range=` | History series (`ds_snr`, `ds_power`, `us_power`, `errors_rate`, `locked`, ...) |
+| `/api/v1/diagnosis` | Findings with possible causes, what to check and an ISP checklist ([docs/diagnosis.md](docs/diagnosis.md)) |
 | `/api/v1/polls`, `/api/v1/events`, `/api/v1/thresholds` | Poll log, events, the signal-level table |
 
 The UI and API are read-only and have **no login unless you set one** (next section). Without it,
@@ -264,6 +265,32 @@ publishes MQTT discovery; a device appears with the summary sensors, per-channel
 *Modem Reachable* binary sensor. Upgrading from 1.x keeps every entity and its history.
 Entity list, examples and upgrade notes: [docs/home-assistant.md](docs/home-assistant.md).
 
+**Blueprints** (notify when the Internet is down, the modem restarts, the signal turns bad, packets
+are lost, lock or registration is lost, plus a daily or weekly summary). Pick your entities and the
+notification of your choice in Home Assistant:
+
+| Blueprint | Import |
+|---|---|
+| Internet down (and recovered) | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Finternet_down.yaml) |
+| Modem restarted | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Fmodem_restarted.yaml) |
+| Signal quality degraded or critical | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Fsignal_quality.yaml) |
+| Burst of uncorrectable errors | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Funcorrectable_burst.yaml) |
+| Lost lock or not registered | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Flost_lock.yaml) |
+| Daily or weekly summary | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmzac%2Frdkb-modem-exporter%2Fmain%2Fblueprints%2Fautomation%2Frdkb_modem_exporter%2Fsummary.yaml) |
+
+An example dashboard and plain automations are in [examples/home-assistant](examples/home-assistant).
+
+## Diagnosis
+
+The Overview has a **Diagnosis** card. When all is well it says "No problems found"; otherwise each
+finding lists the *possible* causes (most likely first), what to check and the evidence numbers, and
+an "If you call your ISP, tell them..." checklist with the exact numbers and a Copy button. Nineteen
+rules cover power, SNR (all channels or a subset such as LTE ingress), uncorrectable errors and
+bursts, lock loss with a time-of-day pattern, restarts, registration and problems on the exporter's
+side; they use the same reference bands as the gauges (below). It is advice from what the modem's page
+shows, never a certain verdict. API `/api/v1/diagnosis`; the rules are listed in
+[docs/diagnosis.md](docs/diagnosis.md).
+
 ## Signal levels
 
 The UI and alerts colour values with commonly cited guidance (DOCSIS 3.0 SC-QAM, DOCSIS 3.1 PHY
@@ -318,7 +345,7 @@ firmware and ISP. Details: [docs/fixtures.md](docs/fixtures.md) and [CONTRIBUTIN
 
 Generated from synthetic demo data (`rdkb-modem-exporter demo`), not a real modem:
 `python scripts/screenshots.py` redraws them. Try the other states with
-`rdkb-modem-exporter demo --scenario degraded|outage|first-poll|router|unknown`.
+`rdkb-modem-exporter demo --scenario degraded|outage|first-poll|router|unknown|ingress`.
 
 ![Overview: the signal path from the provider through the modem to your network, and from the exporter to its outputs](docs/images/overview-dark.png)
 
@@ -334,6 +361,12 @@ channel that lost lock, a red link under the modem means the exporter cannot rea
 | ![Channels](docs/images/channels.png) | ![History](docs/images/history.png) |
 | ![Events](docs/images/events.png) | ![Signal levels](docs/images/signal-levels.png) |
 
+The Diagnosis card on a modem with a few planted faults (demo `--scenario degraded`): possible causes
+in order, what to check, the evidence, the checklist for the ISP, and the part of the signal path the
+open finding refers to.
+
+![Diagnosis: findings with possible causes, what to check and an ISP checklist](docs/images/diagnosis-degraded.png)
+
 ## Security
 
 * The UI, API and `/metrics` are read-only and unauthenticated unless you set `WEB_USERNAME` +
@@ -343,7 +376,7 @@ channel that lost lock, a red link under the modem means the exporter cannot rea
 * Never stored or exported: serial numbers, MAC addresses, Wi-Fi names or keys. The WAN IP is in the
   API, MQTT and events only while `EXPOSE_WAN_IP=true` (and never a metric).
 * The container runs as a non-root user with a read-only root filesystem. Images and charts carry
-  build provenance attestations: `gh attestation verify oci://ghcr.io/mzac/rdkb-modem-exporter:2.0.0 --owner mzac`.
+  build provenance attestations: `gh attestation verify oci://ghcr.io/mzac/rdkb-modem-exporter:2.1.0 --owner mzac`.
 
 Report vulnerabilities privately: [SECURITY.md](SECURITY.md).
 

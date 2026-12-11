@@ -16,12 +16,13 @@ ver=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/rdkb_modem_exporter/__init__.p
 chart_ver=$(sed -n 's/^version: *"\{0,1\}\([^" ]*\)"\{0,1\}.*/\1/p' "$CHART/Chart.yaml")
 app_ver=$(sed -n 's/^appVersion: *"\{0,1\}\([^" ]*\)"\{0,1\}.*/\1/p' "$CHART/Chart.yaml")
 tag=$(sed -n 's/^ *newTag: *\(.*\)$/\1/p' deploy/kubernetes/kustomization.yaml)
-cl=$(grep -v 'unreleased' CHANGELOG.md | sed -n 's/^## \[\([0-9][^]]*\)\].*/\1/p' | head -1)
+# the top heading may be "unreleased" (the version being prepared); a tag build must not be
+cl=$(sed -n 's/^## \[\([0-9][^]]*\)\].*/\1/p' CHANGELOG.md | head -1)
 [[ -n "$ver" ]] || fail "cannot read __version__"
 [[ "$chart_ver" == "$ver" ]] || fail "Chart.yaml version $chart_ver != $ver"
 [[ "$app_ver" == "$ver" ]] || fail "Chart.yaml appVersion $app_ver != $ver"
 [[ "$tag" == "$ver" ]] || fail "kustomization newTag $tag != $ver"
-[[ "$cl" == "$ver" ]] || fail "CHANGELOG top released heading $cl != $ver"
+[[ "$cl" == "$ver" ]] || fail "CHANGELOG top heading $cl != $ver"
 if [[ "${GITHUB_REF_TYPE:-}" == "tag" && "${GITHUB_REF_NAME:-}" != "v$ver" ]]; then
   fail "git tag ${GITHUB_REF_NAME:-} != v$ver"
 fi

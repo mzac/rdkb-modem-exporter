@@ -26,8 +26,23 @@ All notable changes. Versions follow [Semantic Versioning](https://semver.org/).
   with a ring in the colour of the signal health, telephone / power / reset as plain shapes. A small
   per-model table (XB7: four Ethernet ports, port 4 multi-gigabit, two telephone ports; the order is
   approximate) and a generic panel from the reported port count for every other model.
-* Icons: path data of 24 Material Design Icons (Pictogrammers, Apache 2.0) in `static/icons.js`;
+* Icons: path data of 31 Material Design Icons (Pictogrammers, Apache 2.0) in `static/icons.js`;
   see `THIRD-PARTY-NOTICES.md`. Still no font, CDN or inline style: the CSP is unchanged.
+
+* **Diagnosis**: a "Diagnosis" card on the Overview and `GET /api/v1/diagnosis`. A table of 19 rules
+  (power high / low, low SNR on all channels or a subset such as LTE ingress at 600 to 700 MHz,
+  uncorrectables with good or poor levels, bursts, intermittent lock loss with a time-of-day pattern,
+  restarts and firmware changes, not registered, Internet down, partial channel loss, level jumps,
+  and exporter-side problems such as an unreachable modem) gives possible causes (most likely first),
+  what to check, the evidence numbers and an "If you call your ISP, tell them..." checklist with a
+  Copy button. Uses the same reference bands as the gauges. Not published to Home Assistant.
+  [docs/diagnosis.md](docs/diagnosis.md). Demo scenario `ingress`.
+* **Home Assistant blueprints** (`blueprints/automation/rdkb_modem_exporter/`): Internet down (and
+  recovered), modem restarted, signal quality degraded or critical, burst of uncorrectable errors,
+  lost lock / not registered, daily or weekly summary; Import Blueprint buttons in the README and
+  [docs/home-assistant.md](docs/home-assistant.md), an example dashboard and plain automations in
+  `examples/home-assistant/`. CI runs yamllint on them and a test checks that every entity they or
+  the examples name exists in the default MQTT discovery.
 
 ### Fixed
 * Spectrum: the y axis showed only its top label.

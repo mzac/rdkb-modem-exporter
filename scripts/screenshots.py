@@ -214,6 +214,22 @@ def main() -> int:
             browser.close()
     finally:
         proc.terminate()
+    # the Diagnosis card with a few planted faults, pointing at the affected channels in the scene
+    proc = start_demo(args.port + 2, "degraded")
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(viewport={"width": 1380, "height": 1000}, color_scheme="dark")
+            page.goto(f"http://127.0.0.1:{args.port + 2}/", wait_until="networkidle")
+            page.wait_for_selector("#diag .dg-find")
+            page.click("#diag .dg-find >> nth=0 >> text=Show in the signal path")
+            page.wait_for_timeout(900)
+            f = out / "diagnosis-degraded.png"
+            clip(page, ".ov-hero", ".dg-card", f)
+            written.append(f)
+            browser.close()
+    finally:
+        proc.terminate()
     for f in written:
         optimise(f)
         kb = f.stat().st_size / 1024
