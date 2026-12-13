@@ -84,11 +84,13 @@ An example dashboard and plain automations are in [examples/home-assistant](exam
 
 Older Home Assistant versions call apps *add-ons* (**Settings > Add-ons > Add-on store**).
 
-[![Open your Home Assistant instance and install the RDK-B Modem Exporter app (adds the repository if needed).](https://my.home-assistant.io/badges/supervisor_app.svg)](https://my.home-assistant.io/redirect/supervisor_app/?app=6c02c14d_rdkb-modem-exporter&repository_url=https%3A%2F%2Fgithub.com%2Fmzac%2Fha-addons)
-[![Open your Home Assistant instance and show the add app repository dialog with this repository pre-filled.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fmzac%2Fha-addons)
+[![Open your Home Assistant instance and install the RDK-B Modem Exporter app (adds the repository if needed).](https://my.home-assistant.io/badges/supervisor_app.svg)](https://my.home-assistant.io/redirect/supervisor_app/?app=3f6e2cf8_rdkb-modem-exporter&repository_url=https%3A%2F%2Fgithub.com%2Fmzac%2Fha-apps)
+[![Open your Home Assistant instance and show the add app repository dialog with this repository pre-filled.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fmzac%2Fha-apps)
+
+Added the repository before 2026-12-13 as `https://github.com/mzac/ha-addons`? Keep it: GitHub redirects the old name. Do not add the new URL as well, or the app shows up twice (and a reinstall from the new one starts with empty history).
 
 On Home Assistant OS or a Supervised install the exporter runs as an **app** from the
-[`mzac/ha-addons`](https://github.com/mzac/ha-addons) repository (same image,
+[`mzac/ha-apps`](https://github.com/mzac/ha-apps) repository (same image,
 `ghcr.io/mzac/rdkb-modem-exporter`; amd64 and aarch64): click the badge, install *RDK-B Modem
 Exporter*, set the modem password and start it. What changes compared to plain Docker:
 
@@ -100,7 +102,7 @@ Exporter*, set the modem password and start it. What changes compared to plain D
   `mqtt_host`, `mqtt_port`, `mqtt_username`, `mqtt_password`, `mqtt_tls`, `mqtt_tls_insecure` and
   `mqtt_discovery_prefix` point it at any other broker. **EMQX does not register with the
   Supervisor**: see "Using EMQX (or another broker)" in the app's
-  [DOCS.md](https://github.com/mzac/ha-addons/blob/main/rdkb-modem-exporter/DOCS.md).
+  [DOCS.md](https://github.com/mzac/ha-apps/blob/main/rdkb-modem-exporter/DOCS.md).
 * **The web UI** is in the Home Assistant sidebar (ingress): Home Assistant does the login, so the
   UI's own Basic login is not used there. The ingress port only answers the Supervisor's proxy
   (`172.30.32.2`).
@@ -112,7 +114,7 @@ Exporter*, set the modem password and start it. What changes compared to plain D
 The image starts as root only to hand `/data` (owned by root in an app) to its service user
 (uid 10001) and then drops to it; Docker and Kubernetes users should keep running it as
 `10001:10001` (`--user`, `runAsUser`), as the examples do. Details: the app's
-[DOCS.md](https://github.com/mzac/ha-addons/blob/main/rdkb-modem-exporter/DOCS.md).
+[DOCS.md](https://github.com/mzac/ha-apps/blob/main/rdkb-modem-exporter/DOCS.md).
 
 ## Quick start
 
