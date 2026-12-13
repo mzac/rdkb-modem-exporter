@@ -80,35 +80,38 @@ notification of your choice in Home Assistant:
 
 An example dashboard and plain automations are in [examples/home-assistant](examples/home-assistant).
 
-## Home Assistant add-on
+## Home Assistant app
 
-[![Open your Home Assistant instance and show the add add-on repository dialog with this repository pre-filled.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fmzac%2Fha-addons)
+Older Home Assistant versions call apps *add-ons* (**Settings > Add-ons > Add-on store**).
 
-On Home Assistant OS or a Supervised install the exporter runs as an **add-on** from the
+[![Open your Home Assistant instance and install the RDK-B Modem Exporter app (adds the repository if needed).](https://my.home-assistant.io/badges/supervisor_app.svg)](https://my.home-assistant.io/redirect/supervisor_app/?app=6c02c14d_rdkb-modem-exporter&repository_url=https%3A%2F%2Fgithub.com%2Fmzac%2Fha-addons)
+[![Open your Home Assistant instance and show the add app repository dialog with this repository pre-filled.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fmzac%2Fha-addons)
+
+On Home Assistant OS or a Supervised install the exporter runs as an **app** from the
 [`mzac/ha-addons`](https://github.com/mzac/ha-addons) repository (same image,
 `ghcr.io/mzac/rdkb-modem-exporter`; amd64 and aarch64): click the badge, install *RDK-B Modem
 Exporter*, set the modem password and start it. What changes compared to plain Docker:
 
-* **Options** from the add-on's Configuration tab are mapped to the usual environment variables
+* **Options** from the app's Configuration tab are mapped to the usual environment variables
   (an environment variable that is also set always wins). The password is never logged.
-* **MQTT** needs no settings when the *Mosquitto broker* add-on (or any broker the Supervisor
+* **MQTT** needs no settings when the *Mosquitto broker* app (or any broker the Supervisor
   knows) is installed: host, port and credentials come from the Supervisor. Without a broker the
   exporter runs without Home Assistant entities and says so in the log; the options
   `mqtt_host`, `mqtt_port`, `mqtt_username`, `mqtt_password`, `mqtt_tls`, `mqtt_tls_insecure` and
   `mqtt_discovery_prefix` point it at any other broker. **EMQX does not register with the
-  Supervisor**: see "Using EMQX (or another broker)" in the add-on's
+  Supervisor**: see "Using EMQX (or another broker)" in the app's
   [DOCS.md](https://github.com/mzac/ha-addons/blob/main/rdkb-modem-exporter/DOCS.md).
 * **The web UI** is in the Home Assistant sidebar (ingress): Home Assistant does the login, so the
   UI's own Basic login is not used there. The ingress port only answers the Supervisor's proxy
   (`172.30.32.2`).
-* **History** lives in the add-on's `/data` and is part of Home Assistant backups (the add-on is
+* **History** lives in the app's `/data` and is part of Home Assistant backups (the app is
   stopped for a backup, so the database is consistent).
 * **`/metrics`** (and `/healthz`) are on container port 8080, which Home Assistant does not
-  publish by default: enable it under the add-on's Network tab to scrape it with Prometheus.
+  publish by default: enable it under the app's Network tab to scrape it with Prometheus.
 
-The image starts as root only to hand `/data` (owned by root in an add-on) to its service user
+The image starts as root only to hand `/data` (owned by root in an app) to its service user
 (uid 10001) and then drops to it; Docker and Kubernetes users should keep running it as
-`10001:10001` (`--user`, `runAsUser`), as the examples do. Details: the add-on's
+`10001:10001` (`--user`, `runAsUser`), as the examples do. Details: the app's
 [DOCS.md](https://github.com/mzac/ha-addons/blob/main/rdkb-modem-exporter/DOCS.md).
 
 ## Quick start
@@ -239,10 +242,10 @@ All settings are environment variables. Only `MODEM_PASSWORD` (or `MODEM_PASSWOR
 | `STALE_AFTER` | max(3 x `POLL_INTERVAL`, 600) | Seconds after which the last snapshot is no longer exported |
 | `LISTEN_ADDR` | `0.0.0.0` | HTTP bind address |
 | `LISTEN_PORT` | `8080` | HTTP port |
-| `METRICS_ONLY` | `false` | The `LISTEN_PORT` listener answers only `/metrics`, `/healthz` and `/readyz` (no UI, no API). The Home Assistant add-on sets it |
-| `INGRESS_PORT` | `0` (off) | A second listener for Home Assistant's ingress proxy (the add-on uses `8099`): no Basic login, answers only the addresses in `INGRESS_ALLOWED`, may be framed by Home Assistant. Must differ from `LISTEN_PORT` |
+| `METRICS_ONLY` | `false` | The `LISTEN_PORT` listener answers only `/metrics`, `/healthz` and `/readyz` (no UI, no API). The Home Assistant app sets it |
+| `INGRESS_PORT` | `0` (off) | A second listener for Home Assistant's ingress proxy (the app uses `8099`): no Basic login, answers only the addresses in `INGRESS_ALLOWED`, may be framed by Home Assistant. Must differ from `LISTEN_PORT` |
 | `INGRESS_ALLOWED` | `172.30.32.2` | Comma list of addresses or networks allowed on the ingress port (the Supervisor's proxy). Anyone else gets 403 |
-| `ADDON_MODE` | `auto` | `auto` (add-on mode when `SUPERVISOR_TOKEN` is set and `/data/options.json` exists), `true` or `false`. See [Home Assistant add-on](#home-assistant-add-on) |
+| `ADDON_MODE` | `auto` | `auto` (app mode when `SUPERVISOR_TOKEN` is set and `/data/options.json` exists), `true` or `false`. See [Home Assistant app](#home-assistant-app) |
 | `EXPOSE_WAN_IP` | `true` | Show public addresses: the WAN IPv4 / IPv6, gateways, DNS, delegated prefix and link-local addresses in the API (`modem.network`), the UI, MQTT and events. `false` keeps none of them (states and lease countdowns stay). Never in metrics. The UI also masks addresses by default (see Network card) |
 | `LOG_LEVEL` / `LOG_FORMAT` | `INFO` / `text` | `text` or `json` |
 | `EXTENDED_STATS` | `true` | Read a few more read-only pages (connection status, hardware, LAN) from a queue: at most one extra request per poll cycle, never logs in, never fails a poll. Set `false` for the stats page only |
@@ -261,8 +264,8 @@ All settings are environment variables. Only `MODEM_PASSWORD` (or `MODEM_PASSWOR
 | `MQTT_USERNAME` / `MQTT_PASSWORD` | | |
 | `MQTT_TLS` / `MQTT_TLS_INSECURE` | `false` | |
 | `MQTT_DISCOVERY_PREFIX` | `homeassistant` | |
-| `DEVICE_NAME` | `helix_modem` | Device id: only the MQTT topic prefix and unique-id stem (not a title); change it only to run a second copy next to an existing one; keep it so Home Assistant entities survive. In the add-on: option `device_name` |
-| `MQTT_DEVICE_LABEL` | (from the modem) | Display name (cosmetic): the Home Assistant device title; add-on option `device_label`; default = vendor + model read from the modem, e.g. `Technicolor CGM4331COM (XB7)` |
+| `DEVICE_NAME` | `helix_modem` | Device id: only the MQTT topic prefix and unique-id stem (not a title); change it only to run a second copy next to an existing one; keep it so Home Assistant entities survive. In the app: option `device_name` |
+| `MQTT_DEVICE_LABEL` | (from the modem) | Display name (cosmetic): the Home Assistant device title; app option `device_label`; default = vendor + model read from the modem, e.g. `Technicolor CGM4331COM (XB7)` |
 | `MQTT_ENTITIES` | empty | extra Home Assistant entity groups, comma list of `registration`, `system`, `events` (also accepted: `lan`, `wan`, `wifi`, `moca`, `security`, `battery`; they need the extended pages and publish nothing yet). The four new default entities (Internet, Registered, Last Restart, Last Event) are always on |
 | `MQTT_PER_CHANNEL` | `legacy` | `legacy` (first 4 downstream + all upstream), `all`, `none` |
 
