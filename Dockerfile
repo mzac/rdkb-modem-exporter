@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # set by BuildKit per platform; picks the Home Assistant arch label at the end
 ARG TARGETARCH=amd64
-FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS build
+FROM python:3.15-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d AS build
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN python -m venv /venv
 COPY requirements.txt /src/
@@ -11,7 +11,7 @@ COPY src /src/src
 RUN /venv/bin/pip install --no-deps /src \
  && /venv/bin/pip uninstall -y pip
 
-FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS runtime
+FROM python:3.15-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d AS runtime
 # version, revision and created labels are set by docker/metadata-action at release time
 LABEL org.opencontainers.image.title="rdkb-modem-exporter" \
       org.opencontainers.image.description="Prometheus exporter, web UI and Home Assistant (MQTT) bridge for RDK-B cable gateways (Xfinity, Rogers, Cox, Shaw, Videotron XB6/XB7/XB8)" \
