@@ -2,6 +2,17 @@
 
 All notable changes. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.2.2] - 2026-12-25
+
+Maintenance release: dependencies only, no new features, no configuration changes.
+
+### Changed
+* The image runs on Python 3.15 (was 3.13), with the current Debian base image; CI runs the tests
+  on 3.15 too. Python 3.11 or newer still works when you install it yourself.
+* prometheus-client 0.27.0 (was 0.26.0).
+* Documentation: Home Assistant "add-ons" are now called "Apps", and the app repository is
+  [mzac/ha-apps](https://github.com/mzac/ha-apps) (was `ha-addons`; the old address redirects).
+
 ## [2.2.1] - 2026-12-11
 
 ### Added
