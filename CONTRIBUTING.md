@@ -10,7 +10,7 @@ addresses, Wi-Fi names or keys. Use `capture` without `--raw` and read the file 
 
 ## Development setup
 
-Python 3.11+ (CI uses 3.13).
+Python 3.11+ (CI uses 3.15, like the image).
 
 ```sh
 python -m venv .venv && . .venv/bin/activate

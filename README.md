@@ -149,7 +149,7 @@ for the history.
 kubectl create namespace modem
 kubectl -n modem create secret generic modem-exporter \
   --from-literal=MODEM_PASSWORD='your-admin-password'
-helm install modem oci://ghcr.io/mzac/charts/rdkb-modem-exporter --version 2.2.1 \
+helm install modem oci://ghcr.io/mzac/charts/rdkb-modem-exporter --version 2.2.2 \
   -n modem --set existingSecret=modem-exporter
 ```
 
@@ -428,7 +428,7 @@ firmware and ISP. Details: [docs/fixtures.md](docs/fixtures.md) and [CONTRIBUTIN
   API, MQTT and events only while `EXPOSE_WAN_IP=true` (and never a metric); the web UI also masks
   them until you click one.
 * The container runs as a non-root user with a read-only root filesystem. Images and charts carry
-  build provenance attestations: `gh attestation verify oci://ghcr.io/mzac/rdkb-modem-exporter:2.2.1 --owner mzac`.
+  build provenance attestations: `gh attestation verify oci://ghcr.io/mzac/rdkb-modem-exporter:2.2.2 --owner mzac`.
 
 Report vulnerabilities privately: [SECURITY.md](SECURITY.md).
 
